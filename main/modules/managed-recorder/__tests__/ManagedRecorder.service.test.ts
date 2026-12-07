@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import type noobs from "noobs";
 import {
   afterEach,
   beforeEach,
@@ -233,7 +234,7 @@ function createNoobsApi() {
     ListVideoEncoders: vi.fn(() => ["h264_texture_amf", "obs_x264"]),
     RemoveSourceFromScene: vi.fn<(sourceName: string) => void>(),
     ResetVideoContext: vi.fn(),
-    SetBuffering: vi.fn(),
+    SetBuffering: vi.fn<typeof noobs.SetBuffering>(),
     SetRecordingCfg: vi.fn(),
     SetSourcePos: vi.fn(),
     SetSourceSettings:
@@ -601,7 +602,7 @@ describe("ManagedRecorderService", () => {
       error: null,
     });
 
-    expect(noobs.SetBuffering).toHaveBeenCalledWith(true);
+    expect(noobs.SetBuffering).toHaveBeenCalledExactlyOnceWith(true, 90, 1024);
     expect(noobs.StartBuffer).toHaveBeenCalled();
     expect(noobs.ResetVideoContext).toHaveBeenCalledWith(60, 1920, 1080);
     expect(noobs.SetRecordingCfg).toHaveBeenCalledWith(
@@ -1181,7 +1182,7 @@ describe("ManagedRecorderService", () => {
       join(directory, "managed-recorder-logs"),
       expect.any(Function),
     );
-    expect(noobs.SetBuffering).toHaveBeenCalledWith(true);
+    expect(noobs.SetBuffering).toHaveBeenCalledExactlyOnceWith(true, 90, 1024);
     expect(service.getStatus()).toMatchObject({
       available: true,
       initialized: false,
@@ -1329,7 +1330,7 @@ describe("ManagedRecorderService", () => {
       error: null,
     });
 
-    expect(noobs.SetBuffering).toHaveBeenCalledWith(false);
+    expect(noobs.SetBuffering).toHaveBeenCalledWith(false, 90, 1024);
     expect(noobs.StartRecording).toHaveBeenCalledWith(0);
     expect(noobs.StopRecording).toHaveBeenCalled();
     expect(beginRecordingSession).toHaveBeenCalledWith(
@@ -3989,7 +3990,11 @@ describe("ManagedRecorderService", () => {
         join(directory, "managed-recorder-logs"),
         expect.any(Function),
       );
-      expect(noobs.SetBuffering).toHaveBeenCalledWith(true);
+      expect(noobs.SetBuffering).toHaveBeenCalledExactlyOnceWith(
+        true,
+        90,
+        1024,
+      );
       expect(noobs.CreateSource).toHaveBeenCalled();
       expect(service.getStatus()).toMatchObject({
         available: true,
@@ -4002,6 +4007,11 @@ describe("ManagedRecorderService", () => {
       noobs.Init.mockClear();
       await internals.initialize();
       expect(noobs.Init).not.toHaveBeenCalled();
+      expect(noobs.SetBuffering).toHaveBeenCalledExactlyOnceWith(
+        true,
+        90,
+        1024,
+      );
     } finally {
       process.env.Path = previousPath;
       process.env.PATH = previousUpperPath;

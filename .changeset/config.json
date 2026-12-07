@@ -1,10 +1,11 @@
 {
-  "$schema": "https://unpkg.com/@changesets/config@3.1.2/schema.json",
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
   "changelog": [
     "./changelog-config.cjs",
     { "repo": "navali-creations/hinekora" }
   ],
   "commit": false,
+  "format": false,
   "fixed": [],
   "linked": [],
   "access": "restricted",

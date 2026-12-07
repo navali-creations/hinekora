@@ -6,7 +6,11 @@ import {
 } from "~/main/modules/sentry/Sentry.reporter";
 import { logWarn } from "~/main/utils/app-log";
 
-import { scrubSensitiveText, scrubSentryValue } from "~/types";
+import {
+  scrubSensitiveText,
+  scrubSentryValue,
+  sentryDataCollection,
+} from "~/types";
 import pkgJson from "../../../package.json" with { type: "json" };
 
 const SENTRY_LOG_SCOPE = "sentry";
@@ -49,7 +53,7 @@ class SentryService {
       dsn: import.meta.env.VITE_SENTRY_DSN,
       release: `hinekora@${pkgJson.version}`,
       environment: app.isPackaged ? "production" : "development",
-      sendDefaultPii: false,
+      dataCollection: sentryDataCollection,
 
       beforeSend(event) {
         return scrubSentryValue(event) as typeof event;

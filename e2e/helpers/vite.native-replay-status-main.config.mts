@@ -4,7 +4,10 @@ import { defineConfig } from "vite";
 
 import mainConfig from "../../vite.main.config.mts";
 
-const input = resolve(__dirname, "./native-replay-status-electron-main.ts");
+const input = resolve(
+  import.meta.dirname,
+  "./native-replay-status-electron-main.ts",
+);
 
 export default defineConfig({
   resolve: mainConfig.resolve,
@@ -14,7 +17,7 @@ export default defineConfig({
   },
   build: {
     emptyOutDir: false,
-    outDir: resolve(__dirname, "../../.vite/e2e-native-overlays"),
+    outDir: resolve(import.meta.dirname, "../../.vite/e2e-native-overlays"),
     sourcemap: true,
     ssr: input,
     rollupOptions: {

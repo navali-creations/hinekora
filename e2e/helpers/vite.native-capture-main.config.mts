@@ -4,13 +4,16 @@ import { defineConfig } from "vite";
 
 import mainConfig from "../../vite.main.config.mts";
 
-const input = resolve(__dirname, "./native-capture-electron-main.ts");
+const input = resolve(
+  import.meta.dirname,
+  "./native-capture-electron-main.ts",
+);
 
 export default defineConfig({
   resolve: mainConfig.resolve,
   build: {
     emptyOutDir: false,
-    outDir: resolve(__dirname, "../../.vite/e2e-native-overlays"),
+    outDir: resolve(import.meta.dirname, "../../.vite/e2e-native-overlays"),
     sourcemap: true,
     ssr: input,
     rollupOptions: {

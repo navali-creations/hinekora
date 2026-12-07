@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 import mainConfig from "../../vite.main.config.mts";
 
 const input = resolve(
-  __dirname,
+  import.meta.dirname,
   "./native-overlay-devtools-electron-main.ts",
 );
 
@@ -17,7 +17,7 @@ export default defineConfig({
   },
   build: {
     emptyOutDir: false,
-    outDir: resolve(__dirname, "../../.vite/e2e-native-overlays"),
+    outDir: resolve(import.meta.dirname, "../../.vite/e2e-native-overlays"),
     sourcemap: true,
     ssr: input,
     rollupOptions: {

@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
-const renderer = resolve(__dirname, "renderer");
+const renderer = resolve(import.meta.dirname, "renderer");
 const rendererDependencies = [
   "react-icons/cg",
   "react-icons/fa",
@@ -40,9 +40,9 @@ function developmentCspPlugin(command: "build" | "serve"): Plugin {
 
 export default defineConfig(({ command, mode }) => ({
   root: renderer,
-  envDir: __dirname,
+  envDir: import.meta.dirname,
   cacheDir: resolve(
-    __dirname,
+    import.meta.dirname,
     "node_modules/.vite",
     `hinekora-renderer-${mode}`,
   ),
@@ -62,15 +62,15 @@ export default defineConfig(({ command, mode }) => ({
   ],
   resolve: {
     alias: {
-      "~/main": resolve(__dirname, "./main"),
-      "~/renderer": resolve(__dirname, "./renderer"),
-      "~/types": resolve(__dirname, "./types"),
-      "~": resolve(__dirname, "."),
+      "~/main": resolve(import.meta.dirname, "./main"),
+      "~/renderer": resolve(import.meta.dirname, "./renderer"),
+      "~/types": resolve(import.meta.dirname, "./types"),
+      "~": resolve(import.meta.dirname, "."),
     },
   },
   build: {
     emptyOutDir: true,
-    outDir: resolve(__dirname, ".vite/renderer/main_window"),
+    outDir: resolve(import.meta.dirname, ".vite/renderer/main_window"),
     rollupOptions: {
       input: {
         index: resolve(renderer, "index.html"),

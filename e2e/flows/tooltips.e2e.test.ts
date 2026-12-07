@@ -55,7 +55,8 @@ test("keeps capture quality help outside the settings panel clipping", async ({
   page,
 }) => {
   await setupDashboardE2E(page);
-  await page.setViewportSize({ width: 1024, height: 768 });
+  // Keep the settings controls inside the app's supported minimum width.
+  await page.setViewportSize({ width: 1200, height: 768 });
   const settingsPanel = page.locator('[data-onboarding="capture-settings"]');
   await settingsPanel
     .getByRole("button", { name: "Unlock capture profile" })

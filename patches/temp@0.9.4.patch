@@ -1,0 +1,78 @@
+diff --git a/lib/temp.js b/lib/temp.js
+index 106e6496219da5171a6c9542043e8373ea56e17c..0ecdfdfb6e7607e2e91d2cc57fced2bd258f1ee9 100644
+--- a/lib/temp.js
++++ b/lib/temp.js
+@@ -3,12 +3,9 @@ let path = require('path');
+ let cnst = require('constants');
+ 
+ let os         = require('os');
+-let rimraf     = require('rimraf');
+ let mkdirp     = require('mkdirp');
+ let osTmpdir   = require('os').tmpdir();
+ 
+-const rimrafSync = rimraf.sync;
+-
+ //== helpers
+ //
+ let dir = path.resolve(os.tmpdir());
+@@ -123,7 +120,7 @@ function cleanupFilesSync() {
+   var count = 0;
+   var toDelete;
+   while ((toDelete = filesToDelete.shift()) !== undefined) {
+-    rimrafSync(toDelete, { maxBusyTries: 6 });
++    fs.rmSync(toDelete, { recursive: true, force: true, maxRetries: 6 });
+     count++;
+   }
+   return count;
+@@ -145,7 +142,7 @@ function cleanupFiles(callback) {
+     return promise;
+   }
+   var toDelete;
+-  var rimrafCallback = function(err) {
++  var removeCallback = function(err) {
+     if (!left) {
+       // Prevent processing if aborted
+       return;
+@@ -165,7 +162,7 @@ function cleanupFiles(callback) {
+     }
+   };
+   while ((toDelete = filesToDelete.shift()) !== undefined) {
+-    rimraf(toDelete, { maxBusyTries: 6 }, rimrafCallback);
++    fs.rm(toDelete, { recursive: true, force: true, maxRetries: 6 }, removeCallback);
+   }
+   return promise;
+ }
+@@ -177,7 +174,7 @@ function cleanupDirsSync() {
+   var count = 0;
+   var toDelete;
+   while ((toDelete = dirsToDelete.shift()) !== undefined) {
+-    rimrafSync(toDelete, { maxBusyTries: 6 });
++    fs.rmSync(toDelete, { recursive: true, force: true, maxRetries: 6 });
+     count++;
+   }
+   return count;
+@@ -199,13 +196,13 @@ function cleanupDirs(callback) {
+     return promise;
+   }
+   var toDelete;
+-  var rimrafCallback = function (err) {
++  var removeCallback = function (err) {
+     if (!left) {
+       // Prevent processing if aborted
+       return;
+     }
+     if (err) {
+-      // rimraf handles most "normal" errors; pass the error to the
++      // fs.rm retries transient errors; pass the error to the
+       // callback and abort processing
+       callback(err, count);
+       left = 0;
+@@ -219,7 +216,7 @@ function cleanupDirs(callback) {
+     }
+   };
+   while ((toDelete = dirsToDelete.shift()) !== undefined) {
+-    rimraf(toDelete, { maxBusyTries: 6 }, rimrafCallback);
++    fs.rm(toDelete, { recursive: true, force: true, maxRetries: 6 }, removeCallback);
+   }
+   return promise;
+ }

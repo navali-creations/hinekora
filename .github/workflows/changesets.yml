@@ -13,7 +13,7 @@ permissions:
 
 env:
   CI: true
-  NODE_VERSION: 24.15.0
+  NODE_VERSION: 24.23.0
   NODE_MODULES_CACHE_VERSION: v1
 
 jobs:

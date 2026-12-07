@@ -521,6 +521,32 @@ describe("ManagedRecorder utils", () => {
     ).toBe(2);
   });
 
+  it("falls back to Automatic when WGC is unavailable, preserving a zero value", () => {
+    expect(
+      selectWgcCaptureMethod([
+        {
+          name: "method",
+          items: [
+            { name: "Windows 10 (1903 and up)", value: 2, disabled: true },
+            { name: "DXGI Desktop Duplication", value: 1 },
+            { name: "Automatic", value: 0 },
+          ],
+        },
+      ]),
+    ).toBe(0);
+  });
+
+  it("returns null when neither WGC nor Automatic is available", () => {
+    expect(
+      selectWgcCaptureMethod([
+        {
+          name: "method",
+          items: [{ name: "DXGI Desktop Duplication", value: 1 }],
+        },
+      ]),
+    ).toBeNull();
+  });
+
   it("selects enabled OBS audio device property items", () => {
     expect(
       selectAudioDevices([

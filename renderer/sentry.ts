@@ -1,6 +1,10 @@
 import * as Sentry from "@sentry/electron/renderer";
 
-import { scrubSensitiveText, scrubSentryValue } from "~/types";
+import {
+  scrubSensitiveText,
+  scrubSentryValue,
+  sentryDataCollection,
+} from "~/types";
 
 let initialized = false;
 
@@ -16,7 +20,7 @@ function initSentry(enabled = true): void {
 
   Sentry.init({
     dsn: import.meta.env.VITE_SENTRY_DSN,
-    sendDefaultPii: false,
+    dataCollection: sentryDataCollection,
     beforeSend(event) {
       return scrubSentryValue(event) as typeof event;
     },

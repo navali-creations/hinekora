@@ -181,8 +181,8 @@ describe("EditorTimelineClip", () => {
       `[data-timeline-clip="${clip.id}"]`,
     );
 
-    expect(clipElement?.style.left).toBe("calc(24px + 0.2 * (100% - 48px))");
-    expect(clipElement?.style.width).toBe("calc(0.4 * (100% - 48px))");
+    expect(clipElement?.style.left).toBe("calc(20% + 14.4px)");
+    expect(clipElement?.style.width).toBe("calc(40% - 19.2px)");
     expect(clipElement?.style.minWidth).toBe("4px");
     expect(
       container

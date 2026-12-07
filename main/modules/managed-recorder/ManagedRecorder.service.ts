@@ -95,6 +95,7 @@ const currentDir = __dirname;
 const MANAGED_RUNTIME = "packaged_obs";
 const MANAGED_RECORDING_CONTAINER = "mp4";
 const REPLAY_BUFFER_PLAYBACK_ENCODER = "hardware_h264";
+const REPLAY_BUFFER_MAX_SIZE_MB = 1024;
 const MANAGED_AUDIO_SOURCE_TYPES: Record<
   ManagedRecorderAudioDeviceKind,
   string
@@ -488,7 +489,11 @@ class ManagedRecorderService {
         MANAGED_RECORDER_LOG_SCOPE,
         "Calling noobs.SetBuffering for replay buffer",
       );
-      this.noobs.SetBuffering(true);
+      this.noobs.SetBuffering(
+        true,
+        rewindBufferSeconds,
+        REPLAY_BUFFER_MAX_SIZE_MB,
+      );
       this.activeRecordingMode = "buffer";
       const session = this.prepareRecordingSession(this.activeRecordingMode);
       this.activeRecordingBaselinePaths = session.existingRecordingPaths;
@@ -633,7 +638,11 @@ class ManagedRecorderService {
         throw new Error("noobs module is not installed");
       }
 
-      this.noobs.SetBuffering(false);
+      this.noobs.SetBuffering(
+        false,
+        rewindBufferSeconds,
+        REPLAY_BUFFER_MAX_SIZE_MB,
+      );
       this.activeRecordingMode = "run";
       const session = this.prepareRecordingSession(this.activeRecordingMode);
       this.activeRecordingBaselinePaths = session.existingRecordingPaths;
@@ -1328,7 +1337,11 @@ class ManagedRecorderService {
         MANAGED_RECORDER_LOG_SCOPE,
         "Calling noobs.SetBuffering during initialization",
       );
-      this.noobs.SetBuffering(true);
+      this.noobs.SetBuffering(
+        true,
+        rewindBufferSeconds,
+        REPLAY_BUFFER_MAX_SIZE_MB,
+      );
       logInfoSync(
         MANAGED_RECORDER_LOG_SCOPE,
         "Initial noobs.SetBuffering returned",

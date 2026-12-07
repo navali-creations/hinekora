@@ -1,12 +1,22 @@
+engineStrict: true
 nodeLinker: hoisted
 overrides:
-  esbuild: 0.28.2
-onlyBuiltDependencies:
-  - electron
-  - esbuild
-  - noobs
+  # Preserve installer behavior with the compatibility patches below.
+  "electron-installer-common>@electron/asar": ^4.3.4
+  "electron-installer-common>glob": ^14.0.6
+  "electron-winstaller>@electron/asar": ^4.3.4
+  # temp uses native fs.rm; node-gyp is patched for tar 8's async input API.
+  "temp>rimraf": "-"
+  "node-gyp>tar": ^8.0.2
+peerDependencyRules:
+  allowedVersions:
+    # Repere uses the unchanged motion/react component animation API.
+    "@repere/react@0.3.3>motion": "^15.0.1"
 allowBuilds:
   electron: true
   electron-winstaller: true
-  esbuild: true
   noobs: true
+patchedDependencies:
+  electron-installer-common@0.10.4: patches/electron-installer-common@0.10.4.patch
+  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
+  temp@0.9.4: patches/temp@0.9.4.patch

@@ -1,3 +1,18 @@
+// Preserve the collection defaults from before the Sentry 8 upgrade.
+const sentryDataCollection = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: {
+    request: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+  },
+  httpBodies: [],
+  urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  graphQL: { document: false, variables: false },
+};
+
 const PATH_ANCHORS = ["hinekora", "Path of Exile", "Path of Exile 2"] as const;
 const PATH_SEGMENT =
   /[\p{L}\p{M}\p{N}_.%\-()]+(?:(?: [\p{L}\p{M}\p{N}_.%\-()]+)+(?=[/\\]))?/u;
@@ -119,4 +134,4 @@ function scrubValue(value: unknown, depth: number, state: ScrubState): unknown {
   );
 }
 
-export { maskPath, scrubSensitiveText, scrubSentryValue };
+export { maskPath, scrubSensitiveText, scrubSentryValue, sentryDataCollection };

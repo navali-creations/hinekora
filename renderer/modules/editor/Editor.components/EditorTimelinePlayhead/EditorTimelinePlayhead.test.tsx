@@ -71,12 +71,12 @@ describe("EditorTimelinePlayhead", () => {
     await renderPlayhead();
 
     const playhead = getPlayheadElement();
-    expect(playhead.style.left).toBe("calc(24px + 0.25 * (100% - 48px))");
+    expect(playhead.style.left).toBe("calc(25% + 12px)");
 
     const selectorCallCount = storeMocks.useEditorSelector.mock.calls.length;
     publishEditorPlaybackVisualTime(2);
 
-    expect(playhead.style.left).toBe("calc(24px + 0.5 * (100% - 48px))");
+    expect(playhead.style.left).toBe("calc(50% + 0px)");
     expect(storeMocks.useEditorSelector).toHaveBeenCalledTimes(
       selectorCallCount,
     );
@@ -84,6 +84,6 @@ describe("EditorTimelinePlayhead", () => {
     unmountRoot();
     publishEditorPlaybackVisualTime(3);
 
-    expect(playhead.style.left).toBe("calc(24px + 0.5 * (100% - 48px))");
+    expect(playhead.style.left).toBe("calc(50% + 0px)");
   });
 });

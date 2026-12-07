@@ -1,3 +1,5 @@
+import type noobs from "noobs";
+
 import type {
   ManagedRecorderResolution,
   ManagedRecorderSceneItemPosition,
@@ -18,7 +20,7 @@ interface NoobsApi {
     callback: (signal: NoobsSignal) => void,
   ) => void;
   Shutdown?: () => void;
-  SetBuffering: (enabled: boolean) => void;
+  SetBuffering: typeof noobs.SetBuffering;
   StartBuffer: () => void;
   StartRecording: (offsetSeconds: number) => void;
   StopRecording: () => void;

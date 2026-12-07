@@ -27,9 +27,7 @@ permissions:
 
 env:
   CI: true
-  # Electron Forge currently fails to complete packaging on Node 24.16+.
-  # Keep hosted CI pinned until https://github.com/electron/forge/issues/4277 is fixed.
-  NODE_VERSION: 24.15.0
+  NODE_VERSION: 24.23.0
   NODE_MODULES_CACHE_VERSION: v1
 
 jobs:
@@ -142,6 +140,9 @@ jobs:
 
       - name: Run main-process tests
         run: pnpm test:main:coverage
+
+      - name: Verify packaging dependency compatibility
+        run: pnpm test:packaging
 
   test-renderer:
     name: Renderer Tests
@@ -287,6 +288,9 @@ jobs:
 
       - name: Run Windows media integration tests
         run: pnpm test:main:media-integration
+
+      - name: Verify packaging dependency compatibility
+        run: pnpm test:packaging
 
       - name: Package Windows app
         run: pnpm package

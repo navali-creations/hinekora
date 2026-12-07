@@ -3,11 +3,12 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { EOL } from "node:os";
 import { basename, dirname } from "node:path";
-import { type InspectColor, styleText } from "node:util";
+import { styleText } from "node:util";
 
 type LogLevel = "info" | "warn" | "error";
 type LogFieldValue = boolean | number | string | null | undefined;
 type LogFields = Record<string, LogFieldValue>;
+type InspectColor = Extract<Parameters<typeof styleText>[0], string>;
 
 const levelColorFormats = {
   info: "greenBright",

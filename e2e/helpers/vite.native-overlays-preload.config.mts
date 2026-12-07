@@ -9,11 +9,11 @@ export default defineConfig({
   build: {
     ...preloadConfig.build,
     emptyOutDir: true,
-    outDir: resolve(__dirname, "../../.vite/e2e-native-overlays"),
+    outDir: resolve(import.meta.dirname, "../../.vite/e2e-native-overlays"),
     rollupOptions: {
       ...preloadConfig.build?.rollupOptions,
       external: ["electron"],
-      input: resolve(__dirname, "../../renderer/preload.ts"),
+      input: resolve(import.meta.dirname, "../../renderer/preload.ts"),
     },
   },
 });

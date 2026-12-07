@@ -52,8 +52,8 @@ https://github.com/user-attachments/assets/3dcf79c6-7f53-4573-86b8-d4d75ed9ef63
 
 ### Requirements
 
-- Node.js 24 or newer
-- pnpm 11 or newer
+- Node.js 24.23.0 or newer within 24.x (see `.nvmrc`)
+- pnpm 12.26.0 (see `packageManager` in `package.json`)
 
 ### Commands
 
