@@ -1,3 +1,45 @@
+## 1.0.0
+
+### Major Changes
+
+- [`9cf4d60`](https://github.com/navali-creations/hinekora/commit/9cf4d60c25ddaeb3ea59074f344366a5fb1dfb5e) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Changed:** Hinekora 1.0 is a boring release.
+  
+  Hinekora was already ready for 1.0. The goal was to release Hinekora 1.0 before Path of Exile 2 reaches its own 1.0 release, so this maintenance update makes that milestone official.
+  
+  This release refreshes the app's components and build tools behind the scenes while preserving the existing crash-reporting privacy settings.
+
+### Minor Changes
+
+- [`004b125`](https://github.com/navali-creations/hinekora/commit/004b125c650d8294d218af6b79672b17c5812b6b) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Added:** Experimental Linux support for recording, Rewind, video editing, and aura mirroring.
+  
+  Linux builds target 64-bit Intel/AMD PCs running Wayland, with Ubuntu 24.04 LTS as the initial build baseline. PipeWire, a working system screen-sharing picker, and XWayland are required. Desktop and graphics hardware compatibility testing is ongoing.
+  
+  - **Recording preview:** Choose a window or screen through the system dialog. **Show Preview** opens a separate preview window, and **Change recording source** lets you choose again. Capture selections are remembered per capture profile when supported by the desktop.
+  - **Aura mirroring:** Choose a separate source for auras and keep them updating while auras are locked and the main window is hidden. Unlock auras and use **Change aura source** to switch sources.
+  - **Local Linux builds:** Follow the Linux setup instructions to create `.deb`, `.rpm`, or portable `.tar.gz` packages from source.
+
+### Patch Changes
+
+- [`8000396`](https://github.com/navali-creations/hinekora/commit/800039699970d9ba76d81adee0fea2f6d589faf8) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Fixed:** Clearer clip audio status and tooltips that stay inside the window.
+  
+  Manual replay and death clip previews now disable the mute button when no audio output is selected or the saved device is unavailable. The tooltip explains how to select an output in Dashboard → Audio after stopping Rewind or Recording.
+  
+  - **Consistent audio:** Saved clips and videos copied to the clipboard follow the preview's mute state.
+  - **Device changes:** Audio controls update automatically when a device disconnects or reconnects, preserving your manual mute choice.
+  - **Readable tooltips:** Storage warnings and settings help stay within the window and follow their controls when the layout moves.
+
+- [`35fbc78`](https://github.com/navali-creations/hinekora/commit/35fbc784eb39cf492981368b464cc79fdd5a7856) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Improved:** Show the newest release first in What's New.
+  
+  Release tabs now run from newest to oldest, making the latest release notes easier to find.
+
 ## 0.16.2
 
 ### Patch Changes
