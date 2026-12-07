@@ -2,9 +2,18 @@ import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import {
+  getNoobsExecutablePath,
+  getNoobsPackageName,
+} from "~/main/utils/noobs-runtime";
+
 const execFileAsync = promisify(execFile);
-const bundledFfmpegPath = resolve("node_modules/noobs/dist/bin/ffmpeg.exe");
-const bundledFfprobePath = resolve("node_modules/noobs/dist/bin/ffprobe.exe");
+function bundledExecutable(name: string): string {
+  return getNoobsExecutablePath(
+    resolve("node_modules", getNoobsPackageName(), "dist"),
+    name,
+  );
+}
 
 interface FfmpegTestMediaMetadata {
   durationSeconds: number;
@@ -47,7 +56,7 @@ async function createFfmpegTestSource(input: {
   }
   args.push(input.outputPath);
 
-  await execFileAsync(bundledFfmpegPath, args);
+  await execFileAsync(bundledExecutable("ffmpeg"), args);
 }
 
 async function decodeFfmpegTestMedia(input: {
@@ -59,7 +68,7 @@ async function decodeFfmpegTestMedia(input: {
     maps.push("-map", "0:a:0");
   }
 
-  const { stderr } = await execFileAsync(bundledFfmpegPath, [
+  const { stderr } = await execFileAsync(bundledExecutable("ffmpeg"), [
     "-v",
     "error",
     "-xerror",
@@ -80,7 +89,7 @@ async function decodeFfmpegTestMedia(input: {
 async function probeFfmpegTestMedia(
   outputPath: string,
 ): Promise<FfmpegTestMediaMetadata> {
-  const { stdout } = await execFileAsync(bundledFfprobePath, [
+  const { stdout } = await execFileAsync(bundledExecutable("ffprobe"), [
     "-v",
     "error",
     "-show_entries",
@@ -114,7 +123,7 @@ async function probeFfmpegTestMedia(
 async function measureFfmpegTestAudioVolume(
   outputPath: string,
 ): Promise<number> {
-  const { stderr } = await execFileAsync(bundledFfmpegPath, [
+  const { stderr } = await execFileAsync(bundledExecutable("ffmpeg"), [
     "-hide_banner",
     "-i",
     outputPath,

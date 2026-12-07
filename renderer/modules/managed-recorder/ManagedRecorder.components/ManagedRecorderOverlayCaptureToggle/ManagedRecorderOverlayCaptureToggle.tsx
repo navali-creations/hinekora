@@ -24,6 +24,8 @@ function ManagedRecorderOverlayCaptureToggle({
   tooltipPlacement = "bottom",
 }: ManagedRecorderOverlayCaptureToggleProps) {
   const disabled = useManagedRecorderSettingsDisabled();
+  const supportsExclusion =
+    window.electron?.managedRecorder?.supportsOverlayCaptureExclusion !== false;
   const { overlayCaptureProtectionEnabled, updateSettings } =
     useSettingsShallow((settings) => ({
       overlayCaptureProtectionEnabled: settings.value?.[settingKey] ?? true,
@@ -42,9 +44,13 @@ function ManagedRecorderOverlayCaptureToggle({
   return (
     <ManagedRecorderSettingsToggle
       ariaLabel={ariaLabel}
-      checked={overlayCaptureProtectionEnabled}
-      disabled={disabled}
-      helpText={helpText}
+      checked={supportsExclusion && overlayCaptureProtectionEnabled}
+      disabled={disabled || !supportsExclusion}
+      helpText={
+        supportsExclusion
+          ? helpText
+          : "Screen capture on Linux includes Hinekora overlays. Choose the game window to keep them out of recordings."
+      }
       label={label}
       onChange={handleOverlayCaptureProtectionChange}
       tooltipPlacement={tooltipPlacement}

@@ -54,14 +54,23 @@ const mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(
 interface ProbeProps {
   enabled?: boolean;
   sourceId?: string | null;
+  autoReconnect?: boolean;
+  requestKey?: string;
 }
 
-function Probe({ enabled = true, sourceId = "window:poe2:1" }: ProbeProps) {
+function Probe({
+  enabled = true,
+  sourceId = "window:poe2:1",
+  autoReconnect = true,
+  requestKey = "",
+}: ProbeProps) {
   hookResult = useDesktopCaptureStream({
     createVideoConstraints,
     enabled,
     recoverSources: recoverSources as () => Promise<void>,
     sourceId,
+    autoReconnect,
+    requestKey,
   });
 
   return null;
@@ -101,6 +110,21 @@ function restoreProperty(
 }
 
 describe("useDesktopCaptureStream", () => {
+  it("keeps a temporarily muted Linux stream alive for recovery without another picker", async () => {
+    vi.useFakeTimers();
+    const capture = createFakeCaptureStream();
+    getDisplayMedia.mockResolvedValue(capture.mediaStream);
+    await renderProbe({ sourceId: "portal:desktop", autoReconnect: false });
+    await act(async () => {
+      capture.trackListeners.get("mute")?.();
+      vi.advanceTimersByTime(2000);
+      capture.trackListeners.get("unmute")?.();
+      await flushCapturePromises();
+    });
+    expect(capture.stopTrack).not.toHaveBeenCalled();
+    expect(hookResult?.stream).toBe(capture.mediaStream);
+    expect(getDisplayMedia).toHaveBeenCalledOnce();
+  });
   beforeEach(() => {
     container = document.createElement("div");
     document.body.append(container);
@@ -154,6 +178,79 @@ describe("useDesktopCaptureStream", () => {
       hookResult?.stop();
     });
     expect(captureStream.stopTrack).toHaveBeenCalledOnce();
+  });
+
+  it("does not reopen a cancelled system picker until a new explicit request", async () => {
+    vi.useFakeTimers();
+    getDisplayMedia.mockRejectedValueOnce(
+      new DOMException("Capture cancelled", "NotAllowedError"),
+    );
+    await renderProbe({
+      sourceId: "portal:desktop",
+      autoReconnect: false,
+      requestKey: "profile-1:0",
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      await flushCapturePromises();
+    });
+    expect(getDisplayMedia).toHaveBeenCalledOnce();
+    expect(recoverSources).not.toHaveBeenCalled();
+    expect(hookResult?.isStarting).toBe(false);
+    expect(hookResult?.error).toBe("Capture cancelled");
+    const stream = createFakeCaptureStream();
+    getDisplayMedia.mockResolvedValueOnce(stream.mediaStream);
+    await renderProbe({
+      sourceId: "portal:desktop",
+      autoReconnect: false,
+      requestKey: "profile-1:1",
+    });
+    expect(getDisplayMedia).toHaveBeenCalledTimes(2);
+    expect(hookResult?.stream).toBe(stream.mediaStream);
+    await act(async () => {
+      stream.trackListeners.get("ended")?.();
+      vi.advanceTimersByTime(60_000);
+      await flushCapturePromises();
+    });
+    expect(getDisplayMedia).toHaveBeenCalledTimes(2);
+    expect(hookResult?.stream).toBeNull();
+  });
+
+  it("changes the capture session when profiles use the same system-picker source id", async () => {
+    const first = createFakeCaptureStream();
+    const second = createFakeCaptureStream();
+    getDisplayMedia
+      .mockResolvedValueOnce(first.mediaStream)
+      .mockResolvedValueOnce(second.mediaStream);
+    await renderProbe({
+      sourceId: "portal:desktop",
+      autoReconnect: false,
+      requestKey: "profile-1",
+    });
+    await renderProbe({
+      sourceId: "portal:desktop",
+      autoReconnect: false,
+      requestKey: "profile-2",
+    });
+    expect(first.stopTrack).toHaveBeenCalled();
+    expect(hookResult?.stream).toBe(second.mediaStream);
+  });
+
+  it("does not open a picker after a pending preparation was cancelled", async () => {
+    let finish!: (allowed: boolean) => void;
+    prepareDisplayMediaSource.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderProbe();
+    await renderProbe({ enabled: false });
+    await act(async () => {
+      finish(true);
+      await flushCapturePromises();
+    });
+    expect(getDisplayMedia).not.toHaveBeenCalled();
   });
 
   it("refreshes sources before reconnecting an ended window track", async () => {

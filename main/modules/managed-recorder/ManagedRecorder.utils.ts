@@ -59,6 +59,12 @@ const hardwareAv1Encoders = [
   "av1_fallback_amf",
   "obs_qsv11_av1_soft",
 ];
+const linuxVaapiEncoders = {
+  hardware_h264: ["ffmpeg_vaapi_tex", "ffmpeg_vaapi"],
+  hardware_h265: ["hevc_ffmpeg_vaapi_tex", "hevc_ffmpeg_vaapi"],
+  hardware_av1: ["av1_ffmpeg_vaapi_tex", "av1_ffmpeg_vaapi"],
+} satisfies Record<Exclude<RecordingEncoderChoice, "obs_x264">, string[]>;
+const linuxVaapiEncoderIds = new Set(Object.values(linuxVaapiEncoders).flat());
 const recordingQualityBaseBitrates: Record<RecordingQuality, number> = {
   high: 8_000_000,
   low: 4_000_000,
@@ -98,6 +104,7 @@ interface ManagedVideoEncoderSettings {
   rate_control: "CRF" | "CQP";
   crf?: number;
   cqp?: number;
+  qp?: number;
   adaptive_quantization?: boolean;
   lookahead?: boolean;
   multipass?: "disabled";
@@ -224,7 +231,11 @@ export function collectRecordingFilePaths(directory: string): Set<string> {
   return paths;
 }
 
-export function resolveManagedCaptureSourceType(target: CaptureTarget): string {
+export function resolveManagedCaptureSourceType(
+  target: CaptureTarget,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "linux") return "pipewire-screen-capture-source";
   return target.kind === "window" ? "window_capture" : "monitor_capture";
 }
 
@@ -316,6 +327,10 @@ export function resolveManagedVideoEncoderSettings(
     };
   }
 
+  if (linuxVaapiEncoderIds.has(encoder)) {
+    return { ...baseSettings, rate_control: "CQP", qp: qualityValue };
+  }
+
   const hardwareSettings: ManagedVideoEncoderSettings = {
     ...baseSettings,
     rate_control: "CQP",
@@ -338,6 +353,7 @@ export function resolveManagedVideoEncoderSettings(
 export function resolveManagedVideoEncoder(
   encoder: RecordingEncoder,
   availableEncoders: readonly string[],
+  platform: NodeJS.Platform = process.platform,
 ): string {
   const normalizedEncoder = normalizeRecordingEncoderChoice(encoder);
 
@@ -346,13 +362,16 @@ export function resolveManagedVideoEncoder(
   }
 
   const availableEncoder = selectAvailableEncoder(
-    resolveManagedEncoderCandidates(normalizedEncoder),
+    resolveManagedEncoderCandidates(normalizedEncoder, platform),
     availableEncoders,
   );
 
   return (
     availableEncoder ??
-    selectAvailableEncoder(hardwareH264Encoders, availableEncoders) ??
+    selectAvailableEncoder(
+      resolveManagedEncoderCandidates("hardware_h264", platform),
+      availableEncoders,
+    ) ??
     softwareH264Encoder
   );
 }
@@ -407,15 +426,16 @@ export function createManagedRecordingStorageEstimate(
 
 function resolveManagedEncoderCandidates(
   encoder: Exclude<RecordingEncoderChoice, "obs_x264">,
+  platform: NodeJS.Platform,
 ): string[] {
-  switch (encoder) {
-    case "hardware_h264":
-      return hardwareH264Encoders;
-    case "hardware_h265":
-      return hardwareH265Encoders;
-    case "hardware_av1":
-      return hardwareAv1Encoders;
-  }
+  const candidates = {
+    hardware_h264: hardwareH264Encoders,
+    hardware_h265: hardwareH265Encoders,
+    hardware_av1: hardwareAv1Encoders,
+  }[encoder];
+  return platform === "linux"
+    ? [...candidates, ...linuxVaapiEncoders[encoder]]
+    : candidates;
 }
 
 function selectAvailableEncoder(

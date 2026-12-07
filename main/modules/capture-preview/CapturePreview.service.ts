@@ -1,6 +1,7 @@
-import { app, desktopCapturer, screen } from "electron";
+import { app, BrowserWindow, desktopCapturer, screen } from "electron";
 
 import { WindowName } from "~/main/modules/main-window/MainWindow.types";
+import { ManagedRecorderService } from "~/main/modules/managed-recorder";
 import { PoeProcessService } from "~/main/modules/poe-process";
 import {
   getPoeProcessStateForGame,
@@ -28,8 +29,10 @@ import {
 import { CapturePreviewChannel } from "./CapturePreview.channels";
 import {
   CapturePreviewDisplayMediaAuthorizer,
+  pickSystemDisplayMediaSource,
   registerCapturePreviewDisplayMediaHandler,
 } from "./CapturePreview.display-media";
+import type { NativePreviewResult } from "./CapturePreview.dto";
 import {
   detectPathOfExileWindowTitle,
   normalizeCapturePreviewSources,
@@ -45,6 +48,10 @@ interface CapturePreviewListSourcesOptions {
 }
 
 class CapturePreviewService {
+  private nativePreviewWindow: BrowserWindow | null = null;
+  private nativePreviewRequest: Promise<NativePreviewResult> | null = null;
+  private nativePreviewGeneration = 0;
+  private nativePreviewId: string | null = null;
   private static instance: CapturePreviewService | null = null;
   private sourceListCache: CapturePreviewSource[] | null = null;
   private sourceListRequest: Promise<CapturePreviewSource[]> | null = null;
@@ -66,7 +73,7 @@ class CapturePreviewService {
     return CapturePreviewService.instance;
   }
 
-  constructor() {
+  constructor(private readonly platform: NodeJS.Platform = process.platform) {
     this.setupHandlers();
     this.setupDisplayMediaRequestHandlerWhenReady();
   }
@@ -74,6 +81,22 @@ class CapturePreviewService {
   async listSources(
     options: CapturePreviewListSourcesOptions = {},
   ): Promise<CapturePreviewSource[]> {
+    if (this.platform === "linux") {
+      this.displayMediaAuthorizer.replaceAvailableSources([
+        { id: "portal:desktop", name: "System window or screen picker" },
+      ]);
+      return [
+        {
+          id: "portal:desktop",
+          name: "System window or screen picker",
+          kind: "portal",
+          displayId: null,
+          width: null,
+          height: null,
+          thumbnailDataUrl: null,
+        },
+      ];
+    }
     const forceRefresh = options.forceRefresh === true;
     if (this.sourceListRequest) {
       if (forceRefresh && !this.sourceListRequestForceRefresh) {
@@ -201,6 +224,7 @@ class CapturePreviewService {
   }
 
   async getSourceThumbnail(sourceId: string): Promise<string | null> {
+    if (this.platform === "linux") return null;
     const now = Date.now();
     this.pruneSourceThumbnailCache({ now });
     const cached = this.sourceThumbnailCache.get(sourceId);
@@ -263,7 +287,11 @@ class CapturePreviewService {
   }
 
   private setupDisplayMediaRequestHandler(): void {
-    registerCapturePreviewDisplayMediaHandler(this.displayMediaAuthorizer);
+    registerCapturePreviewDisplayMediaHandler(
+      this.displayMediaAuthorizer,
+      undefined,
+      this.platform === "linux" ? pickSystemDisplayMediaSource : undefined,
+    );
   }
 
   private reportCaptureFailure(sourceId: string, error: string): void {
@@ -326,6 +354,49 @@ class CapturePreviewService {
   }
 
   private setupHandlers(): void {
+    registerGuardedIpcHandler(
+      CapturePreviewChannel.StartNativePreview,
+      [WindowName.Main],
+      async (event, requestId: unknown, freshSelection: unknown) => {
+        try {
+          assertString(
+            requestId,
+            "requestId",
+            CapturePreviewChannel.StartNativePreview,
+            { min: 1, max: 128 },
+          );
+          assertOptionalBoolean(
+            freshSelection,
+            "freshSelection",
+            CapturePreviewChannel.StartNativePreview,
+          );
+          return await this.startNativePreview(
+            event,
+            requestId,
+            freshSelection === true,
+          );
+        } catch (error) {
+          return handleValidationError(error);
+        }
+      },
+    );
+    registerGuardedIpcHandler(
+      CapturePreviewChannel.StopNativePreview,
+      [WindowName.Main],
+      (_event, requestId: unknown) => {
+        try {
+          assertString(
+            requestId,
+            "requestId",
+            CapturePreviewChannel.StopNativePreview,
+            { min: 1, max: 128 },
+          );
+          this.stopNativePreview(requestId);
+        } catch (error) {
+          return handleValidationError(error);
+        }
+      },
+    );
     registerGuardedIpcHandler(
       CapturePreviewChannel.GetSourceThumbnail,
       [WindowName.Main],
@@ -408,6 +479,136 @@ class CapturePreviewService {
         }
       },
     );
+  }
+
+  private startNativePreview(
+    event: Electron.IpcMainInvokeEvent,
+    requestId: string,
+    freshSelection: boolean,
+  ): Promise<NativePreviewResult> {
+    if (this.nativePreviewId === requestId && this.nativePreviewRequest)
+      return this.nativePreviewRequest;
+    if (this.nativePreviewId !== null && this.nativePreviewId !== requestId)
+      this.stopNativePreview(this.nativePreviewId);
+    this.nativePreviewId = requestId;
+    const generation = ++this.nativePreviewGeneration;
+    const request = this.openNativePreview(
+      event,
+      generation,
+      freshSelection,
+    ).finally(() => {
+      if (this.nativePreviewRequest === request)
+        this.nativePreviewRequest = null;
+    });
+    this.nativePreviewRequest = request;
+    return request;
+  }
+
+  private async openNativePreview(
+    event: Electron.IpcMainInvokeEvent,
+    generation: number,
+    freshSelection: boolean,
+  ): Promise<NativePreviewResult> {
+    if (this.platform !== "linux")
+      return { ok: false, error: "Native preview is only available on Linux" };
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || owner.isDestroyed())
+      return { ok: false, error: "Preview owner is unavailable" };
+    if (this.nativePreviewWindow?.isVisible()) {
+      this.nativePreviewWindow.focus();
+      return { ok: true };
+    }
+    const existingPreview = this.nativePreviewWindow;
+    const preview =
+      existingPreview ??
+      new BrowserWindow({
+        width: 960,
+        height: 540,
+        title: "Hinekora Capture Preview",
+        parent: owner,
+        show: false,
+        backgroundColor: "#000000",
+        autoHideMenuBar: true,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+    this.nativePreviewWindow = preview;
+    const recorder = ManagedRecorderService.getInstance();
+    const bounds = () => {
+      const { width, height } = preview.getContentBounds();
+      const scale = screen.getDisplayMatching(preview.getBounds()).scaleFactor;
+      return {
+        x: 0,
+        y: 0,
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
+      };
+    };
+    if (!existingPreview) {
+      // Keep the native parent alive between previews: libobs owns its child
+      // X11 window for the lifetime of the recorder runtime.
+      preview.on("close", (closeEvent) => {
+        closeEvent.preventDefault();
+        this.nativePreviewGeneration += 1;
+        this.nativePreviewRequest = null;
+        preview.hide();
+        recorder.stopNativePreview();
+        this.notifyNativePreviewClosed(event.sender);
+      });
+      preview.once("closed", () => {
+        this.nativePreviewWindow = null;
+        recorder.stopNativePreview();
+        this.notifyNativePreviewClosed(event.sender);
+      });
+      const closeWithOwner = () => {
+        recorder.stopNativePreview();
+        preview.destroy();
+      };
+      owner.once("closed", closeWithOwner);
+      preview.once("closed", () => {
+        owner.removeListener("closed", closeWithOwner);
+      });
+      preview.on("resize", () => recorder.updateNativePreview(bounds()));
+    }
+    try {
+      await preview.loadURL("about:blank");
+      if (preview.isDestroyed() || generation !== this.nativePreviewGeneration)
+        return { ok: false, error: "Preview was closed" };
+      await recorder.startNativePreview(
+        preview.getNativeWindowHandle(),
+        bounds(),
+        freshSelection,
+      );
+      if (preview.isDestroyed() || generation !== this.nativePreviewGeneration)
+        return { ok: false, error: "Preview was closed" };
+      preview.show();
+      return { ok: true };
+    } catch (error) {
+      if (
+        !preview.isDestroyed() &&
+        generation === this.nativePreviewGeneration
+      ) {
+        preview.hide();
+        recorder.stopNativePreview();
+      }
+      return handleValidationError(error);
+    }
+  }
+
+  private notifyNativePreviewClosed(sender: Electron.WebContents): void {
+    const requestId = this.nativePreviewId;
+    this.nativePreviewId = null;
+    if (requestId !== null && !sender.isDestroyed())
+      sender.send(CapturePreviewChannel.NativePreviewClosed, requestId);
+  }
+
+  private stopNativePreview(requestId: string): void {
+    if (requestId !== this.nativePreviewId) return;
+    if (this.nativePreviewWindow && !this.nativePreviewWindow.isDestroyed())
+      this.nativePreviewWindow.close();
   }
 }
 

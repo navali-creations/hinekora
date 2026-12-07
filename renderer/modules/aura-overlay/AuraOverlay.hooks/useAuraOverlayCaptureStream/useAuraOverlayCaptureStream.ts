@@ -5,6 +5,7 @@ import { createAuraPreviewVideoConstraints } from "~/renderer/modules/aura-overl
 import { useDesktopCaptureStream } from "~/renderer/modules/capture-preview/CapturePreview.hooks/useDesktopCaptureStream/useDesktopCaptureStream";
 import { resolveCapturePreviewSourceId } from "~/renderer/modules/capture-preview/CapturePreview.utils/CapturePreview.utils";
 import {
+  useAuraOverlayShallow,
   useCapturePreviewShallow,
   usePoeProcessSelector,
   useSettingsSelector,
@@ -46,6 +47,13 @@ function useAuraOverlayCaptureStream({
   );
   const captureSource =
     sources.find((source) => source.id === captureSourceId) ?? null;
+  const isSystemPicker = captureSource?.kind === "portal";
+  const { captureRequestVersion, setCaptureState } = useAuraOverlayShallow(
+    (auraOverlay) => ({
+      captureRequestVersion: auraOverlay.captureRequestVersion,
+      setCaptureState: auraOverlay.setCaptureState,
+    }),
+  );
   const fallbackVideoSize =
     captureSource?.width && captureSource.height
       ? { width: captureSource.width, height: captureSource.height }
@@ -53,9 +61,21 @@ function useAuraOverlayCaptureStream({
   const { error, isStarting, stream } = useDesktopCaptureStream({
     sourceId: captureSourceId,
     enabled: Boolean(enabled && captureSourceId),
+    autoReconnect: !isSystemPicker,
+    requestKey: isSystemPicker
+      ? `${profile?.id ?? captureGame}:${captureRequestVersion}`
+      : "",
     createVideoConstraints: createAuraPreviewVideoConstraints,
     recoverSources,
   });
+
+  useEffect(() => {
+    setCaptureState(
+      isSystemPicker && enabled
+        ? { error, isActive: stream !== null, isStarting }
+        : null,
+    );
+  }, [enabled, error, isStarting, isSystemPicker, setCaptureState, stream]);
 
   useEffect(() => {
     if (!captureSourceId || !error || isStarting) {
@@ -65,7 +85,11 @@ function useAuraOverlayCaptureStream({
     window.electron.capturePreview.reportFailure(captureSourceId, error);
   }, [captureSourceId, error, isStarting]);
 
-  return { captureSourceId, fallbackVideoSize, stream };
+  return {
+    captureSourceId,
+    fallbackVideoSize,
+    stream,
+  };
 }
 
 export { useAuraOverlayCaptureStream };

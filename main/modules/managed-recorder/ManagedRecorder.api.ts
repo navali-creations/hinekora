@@ -14,6 +14,8 @@ import type {
 } from "./ManagedRecorder.dto";
 
 const ManagedRecorderAPI = {
+  supportsOverlayCaptureExclusion:
+    process.platform === "win32" || process.platform === "darwin",
   getAudioOutputState: (): Promise<ManagedRecorderAudioOutputState> =>
     ipcRenderer.invoke(ManagedRecorderChannel.GetAudioOutputState),
   getCaptureMode: (): Promise<ManagedRecorderCaptureMode> =>

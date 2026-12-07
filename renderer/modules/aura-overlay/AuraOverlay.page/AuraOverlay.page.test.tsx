@@ -132,8 +132,43 @@ describe("AuraOverlayPage", () => {
     return root;
   };
 
+  it.each([true, false])(
+    "keeps Linux aura mirroring enabled with locked=%s",
+    async (locked) => {
+      electronMocks.isAuraLocked.mockResolvedValue(locked);
+      storeMocks.useCapturePreviewShallow.mockImplementation((selector) =>
+        selector({
+          selectedSourceId: "portal:desktop",
+          sources: [
+            { id: "portal:desktop", kind: "portal", width: null, height: null },
+          ],
+        }),
+      );
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createTestRoot(container);
+      await act(async () => {
+        root.render(<AuraOverlayPage />);
+        await flushPromises();
+      });
+      expect(container.textContent).not.toContain(
+        "Aura mirroring is not available",
+      );
+      expect(
+        captureStreamMocks.useDesktopCaptureStream,
+      ).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          enabled: true,
+          sourceId: "portal:desktop",
+          autoReconnect: false,
+        }),
+      );
+    },
+  );
+
   beforeEach(() => {
     vi.clearAllMocks();
+    useBoundStore.getState().cropEditor.setAuraOverlayLocked(true);
     useBoundStore.getState().auraOverlay.setAddAuraRequest(null);
     useBoundStore.getState().auraOverlay.setAddAuraSelectionError(null);
     useBoundStore.getState().auraOverlay.setAddingAuraShape(null);

@@ -1,5 +1,7 @@
 import type noobs from "noobs";
 
+import { getNoobsPackageName } from "~/main/utils/noobs-runtime";
+
 import type {
   ManagedRecorderResolution,
   ManagedRecorderSceneItemPosition,
@@ -33,9 +35,18 @@ interface NoobsApi {
     settings: Record<string, string | number | boolean>,
   ) => void;
   ListVideoEncoders?: () => string[];
-  CreateSource?: (name: string, type: string) => string;
+  CreateSource?: (
+    name: string,
+    type: string,
+    settings?: Record<string, string | number | boolean>,
+  ) => string;
+  InitPreview?: typeof noobs.InitPreview;
+  ConfigurePreview?: typeof noobs.ConfigurePreview;
+  ShowPreview?: typeof noobs.ShowPreview;
+  DisablePreview?: typeof noobs.DisablePreview;
   DeleteSource?: (name: string) => void;
   GetSourceSettings?: (name: string) => Record<string, unknown>;
+  GetSourceCaptureState?: (name: string) => unknown;
   SetSourceSettings?: (name: string, settings: Record<string, unknown>) => void;
   GetSourceProperties?: (name: string) => NoobsProperty[];
   AddSourceToScene?: (name: string) => void;
@@ -68,14 +79,23 @@ const importNoobsModule: NoobsImporter = (specifier) => {
 
 async function loadNoobsApi(
   importer: NoobsImporter = importNoobsModule,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<NoobsApi | null> {
-  const imported = await importer("noobs");
+  const imported = await importer(getNoobsPackageName(platform));
   const candidate =
     typeof imported === "object" && imported !== null && "default" in imported
       ? (imported as { default: unknown }).default
       : imported;
 
-  return isNoobsApi(candidate) ? candidate : null;
+  if (!isNoobsApi(candidate)) return null;
+  if (
+    platform === "linux" &&
+    typeof candidate.GetSourceCaptureState !== "function"
+  )
+    throw new Error(
+      "Linux recording runtime is outdated. Install the tested noobs-linux package documented in README.md.",
+    );
+  return candidate;
 }
 
 function isNoobsApi(candidate: unknown): candidate is NoobsApi {

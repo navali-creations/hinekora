@@ -367,18 +367,20 @@ describe("probeEditorAudioStream", () => {
       resourcesPath,
       "app.asar",
       "node_modules",
-      "noobs",
+      process.platform === "linux" ? "noobs-linux" : "noobs",
       "dist",
       "bin",
+      isWindowsOS() ? "" : "linux",
       executableName,
     );
     const unpackedPath = join(
       resourcesPath,
       "app.asar.unpacked",
       "node_modules",
-      "noobs",
+      process.platform === "linux" ? "noobs-linux" : "noobs",
       "dist",
       "bin",
+      isWindowsOS() ? "" : "linux",
       executableName,
     );
     const previousFfmpegPath = process.env.HINEKORA_FFMPEG_PATH;
@@ -495,145 +497,183 @@ describe("probeEditorAudioStream", () => {
     expect(probe).not.toHaveBeenCalled();
   });
 
-  it("renders exports with gaps through the bundled ffmpeg and ffprobe paths", async () => {
-    vi.resetModules();
-    const directory = mkdtempSync(join(tmpdir(), "hinekora-editor-ffmpeg-"));
-    const ffmpegPath = join(directory, "ffmpeg.exe");
-    const ffprobePath = join(
-      directory,
-      isWindowsOS() ? "ffprobe.exe" : "ffprobe",
-    );
-    const sourcePath = join(directory, "source.mp4");
-    const previousFfmpegPath = process.env.HINEKORA_FFMPEG_PATH;
-    const spawn = vi.fn(() => {
-      const child = createProbeChild();
-      queueMicrotask(() => child.emit("close", 0));
-
-      return child;
-    }) as unknown as Mock<typeof spawnProcess>;
-    vi.doMock("node:child_process", async (importOriginal) => {
-      const actual =
-        await importOriginal<typeof import("node:child_process")>();
-
-      return {
-        ...actual,
-        spawn,
-      };
-    });
-    vi.doMock("node:fs", async (importOriginal) => {
-      const actual = await importOriginal<typeof import("node:fs")>();
-
-      return {
-        ...actual,
-        existsSync: (path: string) =>
-          path === ffmpegPath || path === ffprobePath,
-      };
-    });
-
-    try {
-      writeFileSync(ffmpegPath, "");
-      writeFileSync(ffprobePath, "");
-      process.env.HINEKORA_FFMPEG_PATH = ffmpegPath;
-      const { renderEditorExportWithFfmpeg } = await import("../Editor.ffmpeg");
-      const progress = vi.fn();
-
-      await renderEditorExportWithFfmpeg({
-        onProgress: progress,
-        outputPath: join(directory, "output.mp4"),
-        resolution: "1080p",
-        signal: new AbortController().signal,
-        segments: [
-          {
-            durationSeconds: 1,
-            kind: "gap",
-            startSeconds: 0,
-          },
-          {
-            durationSeconds: 1.5,
-            inSeconds: 0,
-            kind: "clip",
-            outSeconds: 3,
-            playbackRate: 2,
-            source: {
-              path: sourcePath,
-            },
-            sourceDurationSeconds: 3,
-            startSeconds: 1,
-          },
-        ],
-      });
-
-      const ffmpegCalls = spawn.mock.calls.filter(
-        ([executablePath]) => executablePath === ffmpegPath,
-      );
-      const ffprobeCalls = spawn.mock.calls.filter(
-        ([executablePath]) => executablePath === ffprobePath,
-      );
-      const args = ffmpegCalls[0]?.[1] ?? [];
-      expect(args).toContain("-crf");
-      expect(args).toContain("21");
-      expect(args[args.indexOf("-t") + 1]).toBe("3.000");
-      expect(ffprobeCalls).toHaveLength(1);
-      expect(ffprobeCalls[0]?.[1]).toContain(sourcePath);
-      expect(progress).toHaveBeenCalledWith(1);
-
-      await renderEditorExportWithFfmpeg({
-        outputPath: join(directory, "no-signal-output.mp4"),
-        resolution: "1080p",
-        segments: [
-          {
-            durationSeconds: 1,
-            inSeconds: 0,
-            kind: "clip",
-            outSeconds: 1,
-            playbackRate: 1,
-            source: {
-              path: sourcePath,
-            },
-            sourceDurationSeconds: 1,
-            startSeconds: 0,
-          },
-        ],
-      });
-
-      await renderEditorExportWithFfmpeg({
-        muteAudio: true,
-        outputPath: join(directory, "muted-output.mp4"),
-        resolution: "720p",
-        segments: [
-          {
-            durationSeconds: 1,
-            inSeconds: 0,
-            kind: "clip",
-            outSeconds: 1,
-            playbackRate: 1,
-            source: {
-              path: sourcePath,
-            },
-            sourceDurationSeconds: 1,
-            startSeconds: 0,
-          },
-        ],
-      });
-      const updatedFfmpegCalls = spawn.mock.calls.filter(
-        ([executablePath]) => executablePath === ffmpegPath,
-      );
-      expect(updatedFfmpegCalls).toHaveLength(3);
-      expect(updatedFfmpegCalls[2]?.[1]).toContain("23");
-      expect(
-        spawn.mock.calls.filter(
-          ([executablePath]) => executablePath === ffprobePath,
-        ),
-      ).toHaveLength(2);
-    } finally {
-      if (previousFfmpegPath === undefined) {
-        delete process.env.HINEKORA_FFMPEG_PATH;
-      } else {
-        process.env.HINEKORA_FFMPEG_PATH = previousFfmpegPath;
-      }
-      vi.doUnmock("node:child_process");
-      vi.doUnmock("node:fs");
+  it.each(["win32", "linux", "darwin"] as const)(
+    "uses configured media binaries and platform-specific export arguments on %s",
+    async (platform) => {
       vi.resetModules();
+      const originalPlatform = Object.getOwnPropertyDescriptor(
+        process,
+        "platform",
+      )!;
+      Object.defineProperty(process, "platform", { value: platform });
+      const directory = mkdtempSync(join(tmpdir(), "hinekora-editor-ffmpeg-"));
+      const ffmpegPath = join(directory, "ffmpeg.exe");
+      const ffprobePath = join(
+        directory,
+        isWindowsOS() ? "ffprobe.exe" : "ffprobe",
+      );
+      const sourcePath = join(directory, "source.mp4");
+      const previousFfmpegPath = process.env.HINEKORA_FFMPEG_PATH;
+      const spawn = vi.fn(() => {
+        const child = createProbeChild();
+        queueMicrotask(() => child.emit("close", 0));
+
+        return child;
+      }) as unknown as Mock<typeof spawnProcess>;
+      vi.doMock("node:child_process", async (importOriginal) => {
+        const actual =
+          await importOriginal<typeof import("node:child_process")>();
+
+        return {
+          ...actual,
+          spawn,
+        };
+      });
+      vi.doMock("node:fs", async (importOriginal) => {
+        const actual = await importOriginal<typeof import("node:fs")>();
+
+        return {
+          ...actual,
+          existsSync: (path: string) =>
+            path === ffmpegPath || path === ffprobePath,
+        };
+      });
+
+      try {
+        writeFileSync(ffmpegPath, "");
+        writeFileSync(ffprobePath, "");
+        process.env.HINEKORA_FFMPEG_PATH = ffmpegPath;
+        const { renderEditorExportWithFfmpeg } = await import(
+          "../Editor.ffmpeg"
+        );
+        const progress = vi.fn();
+
+        await renderEditorExportWithFfmpeg({
+          onProgress: progress,
+          outputPath: join(directory, "output.mp4"),
+          resolution: "1080p",
+          signal: new AbortController().signal,
+          segments: [
+            {
+              durationSeconds: 1,
+              kind: "gap",
+              startSeconds: 0,
+            },
+            {
+              durationSeconds: 1.5,
+              inSeconds: 0,
+              kind: "clip",
+              outSeconds: 3,
+              playbackRate: 2,
+              source: {
+                path: sourcePath,
+              },
+              sourceDurationSeconds: 3,
+              startSeconds: 1,
+            },
+          ],
+        });
+
+        const ffmpegCalls = spawn.mock.calls.filter(
+          ([executablePath]) => executablePath === ffmpegPath,
+        );
+        const ffprobeCalls = spawn.mock.calls.filter(
+          ([executablePath]) => executablePath === ffprobePath,
+        );
+        const args = ffmpegCalls[0]?.[1] ?? [];
+        expect(args).toContain("-crf");
+        expect(args).toContain("21");
+        expect(args[args.indexOf("-t") + 1]).toBe("3.000");
+        expect(args).toContain(
+          platform === "win32" ? "-filter_complex_script" : "-/filter_complex",
+        );
+        expect(args.filter((arg) => arg === "-t")).toHaveLength(
+          platform === "win32" ? 1 : 2,
+        );
+        expect(ffprobeCalls).toHaveLength(1);
+        expect(ffprobeCalls[0]?.[1]).toContain(sourcePath);
+        expect(progress).toHaveBeenCalledWith(1);
+
+        await renderEditorExportWithFfmpeg({
+          outputPath: join(directory, "no-signal-output.mp4"),
+          resolution: "1080p",
+          segments: [
+            {
+              durationSeconds: 1,
+              inSeconds: 0,
+              kind: "clip",
+              outSeconds: 1,
+              playbackRate: 1,
+              source: {
+                path: sourcePath,
+              },
+              sourceDurationSeconds: 1,
+              startSeconds: 0,
+            },
+          ],
+        });
+
+        await renderEditorExportWithFfmpeg({
+          muteAudio: true,
+          outputPath: join(directory, "muted-output.mp4"),
+          resolution: "720p",
+          segments: [
+            {
+              durationSeconds: 1,
+              inSeconds: 0,
+              kind: "clip",
+              outSeconds: 1,
+              playbackRate: 1,
+              source: {
+                path: sourcePath,
+              },
+              sourceDurationSeconds: 1,
+              startSeconds: 0,
+            },
+          ],
+        });
+        const updatedFfmpegCalls = spawn.mock.calls.filter(
+          ([executablePath]) => executablePath === ffmpegPath,
+        );
+        expect(updatedFfmpegCalls).toHaveLength(3);
+        expect(updatedFfmpegCalls[2]?.[1]).toContain("23");
+        expect(
+          spawn.mock.calls.filter(
+            ([executablePath]) => executablePath === ffprobePath,
+          ),
+        ).toHaveLength(2);
+      } finally {
+        Object.defineProperty(process, "platform", originalPlatform);
+        if (previousFfmpegPath === undefined) {
+          delete process.env.HINEKORA_FFMPEG_PATH;
+        } else {
+          process.env.HINEKORA_FFMPEG_PATH = previousFfmpegPath;
+        }
+        vi.doUnmock("node:child_process");
+        vi.doUnmock("node:fs");
+        vi.resetModules();
+        rmSync(directory, { force: true, recursive: true });
+      }
+    },
+  );
+
+  it("resolves standalone macOS editor binaries independently of recording support", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const directory = mkdtempSync(join(tmpdir(), "hinekora-editor-override-"));
+    const binary = join(directory, "ffmpeg");
+    writeFileSync(binary, "fixture");
+    vi.stubEnv("HINEKORA_FFMPEG_PATH", binary);
+    try {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      const { resolveEditorFfmpegPath } = await import("../Editor.ffmpeg");
+      expect(resolveEditorFfmpegPath()).toBe(binary);
+      process.env.HINEKORA_FFMPEG_PATH = join(directory, "missing");
+      expect(resolveEditorFfmpegPath()).toBeNull();
+      delete process.env.HINEKORA_FFMPEG_PATH;
+      expect(resolveEditorFfmpegPath()).toBeNull();
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      vi.unstubAllEnvs();
       rmSync(directory, { force: true, recursive: true });
     }
   });

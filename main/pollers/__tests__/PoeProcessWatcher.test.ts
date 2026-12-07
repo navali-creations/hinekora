@@ -12,7 +12,7 @@ import {
 } from "~/main/modules/poe-process/PoeProcess.dto";
 
 import type { GameId } from "~/types";
-import { resolveWindowsPoeProcessHelperPath } from "../PoeProcessHelperPath";
+import { resolvePoeProcessHelperPath } from "../PoeProcessHelperPath";
 import {
   createHelperExitMessage,
   normalizeHelperProcessStates,
@@ -178,6 +178,82 @@ function writeHelperError(child: FakeWatcherChild, message: string): void {
 }
 
 describe("PoeProcessWatcher", () => {
+  it("defaults helper resolution to the running platform", () => {
+    expect(
+      resolvePoeProcessHelperPath({
+        env: {},
+        resourcesPath: null,
+        isPackaged: true,
+      }),
+    ).toBeNull();
+  });
+  it.each(["linux", "darwin"] as const)(
+    "launches the %s helper and consumes the shared state protocol",
+    async (platform) => {
+      const child = new FakeWatcherChild();
+      const spawnProcess = createSpawnMock(child);
+      const watcher = new PoeProcessWatcher(() => "poe1", {
+        platform,
+        helperPath: "/app/helpers/hinekora-poe-process-helper",
+        spawnProcess,
+      });
+      watcher.start();
+      child.stdout.write(
+        `${JSON.stringify({ type: "state", states: createHelperStates([{ game: "poe1" }]) })}\n`,
+      );
+      expect(watcher.getMode()).toBe("helper");
+      expect(spawnProcess).toHaveBeenCalledWith(
+        "/app/helpers/hinekora-poe-process-helper",
+        expect.arrayContaining(["--parent-pid", String(process.pid)]),
+        expect.objectContaining({ windowsHide: true }),
+      );
+      expect((await watcher.pollSnapshot()).states.poe1.isRunning).toBe(true);
+      watcher.stop();
+    },
+  );
+
+  it.each(["linux", "darwin"] as const)(
+    "resolves %s packaged helper paths and ignores development overrides in releases",
+    (platform) => {
+      const packaged =
+        "/app/resources/poe-process-helper/hinekora-poe-process-helper";
+      expect(
+        resolvePoeProcessHelperPath({
+          platform,
+          resourcesPath: "/app/resources",
+          cwd: "/repo",
+          env: {},
+          pathExists: (path) => path === packaged,
+        }),
+      ).toBe(packaged);
+      expect(
+        resolvePoeProcessHelperPath({
+          platform,
+          isPackaged: true,
+          resourcesPath: null,
+          env: { HINEKORA_POE_PROCESS_HELPER_PATH: "/untrusted/helper" },
+          pathExists: () => true,
+        }),
+      ).toBeNull();
+      expect(
+        resolvePoeProcessHelperPath({
+          platform,
+          resourcesPath: null,
+          cwd: "/repo",
+          env: {},
+          pathExists: (path) =>
+            path ===
+            "/repo/helpers/poe-process-helper/target/release/hinekora-poe-process-helper",
+        }),
+      ).toBe(
+        "/repo/helpers/poe-process-helper/target/release/hinekora-poe-process-helper",
+      );
+    },
+  );
+
+  it("does not search helper paths on unsupported platforms", () => {
+    expect(resolvePoeProcessHelperPath({ platform: "freebsd" })).toBeNull();
+  });
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -1804,9 +1880,9 @@ describe("PoeProcessWatcher", () => {
     watcher.stop();
   });
 
-  it("marks the watcher unavailable outside Windows", async () => {
+  it("marks the watcher unavailable on unsupported platforms", async () => {
     const watcher = new PoeProcessWatcher(() => "poe1", {
-      platform: "linux",
+      platform: "freebsd",
     });
 
     watcher.start();
@@ -1825,7 +1901,8 @@ describe("PoeProcessWatcher", () => {
     const pathExists = vi.fn((path: string) => path === existingPath);
 
     expect(
-      resolveWindowsPoeProcessHelperPath({
+      resolvePoeProcessHelperPath({
+        platform: "win32",
         cwd: "C:\\repo",
         env: {},
         pathExists,
@@ -1836,7 +1913,8 @@ describe("PoeProcessWatcher", () => {
 
     const configuredPath = "D:\\helpers\\custom-helper.exe";
     expect(
-      resolveWindowsPoeProcessHelperPath({
+      resolvePoeProcessHelperPath({
+        platform: "win32",
         cwd: "C:\\repo",
         env: {
           HINEKORA_POE_PROCESS_HELPER_PATH: configuredPath,
@@ -1849,7 +1927,8 @@ describe("PoeProcessWatcher", () => {
     const devPath =
       "C:\\repo\\helpers\\bin\\poe-process-helper\\hinekora-poe-process-helper.exe";
     expect(
-      resolveWindowsPoeProcessHelperPath({
+      resolvePoeProcessHelperPath({
+        platform: "win32",
         cwd: "C:\\repo",
         env: {},
         pathExists: (path) => path === devPath,
@@ -1860,7 +1939,8 @@ describe("PoeProcessWatcher", () => {
 
   it("falls back to the filesystem when a custom path checker is not provided", () => {
     expect(
-      resolveWindowsPoeProcessHelperPath({
+      resolvePoeProcessHelperPath({
+        platform: "win32",
         cwd: "C:\\definitely-missing-hinekora-repo",
         env: {},
         resourcesPath: null,
@@ -1883,7 +1963,8 @@ describe("PoeProcessWatcher", () => {
         value: resourcesPath,
       });
       expect(
-        resolveWindowsPoeProcessHelperPath({
+        resolvePoeProcessHelperPath({
+          platform: "win32",
           cwd: "C:\\repo",
           env: {},
           pathExists: (path) => path === expectedPath,
@@ -1895,7 +1976,8 @@ describe("PoeProcessWatcher", () => {
         value: "",
       });
       expect(
-        resolveWindowsPoeProcessHelperPath({
+        resolvePoeProcessHelperPath({
+          platform: "win32",
           cwd: "C:\\repo",
           env: {},
           pathExists: () => false,
@@ -1919,7 +2001,8 @@ describe("PoeProcessWatcher", () => {
     );
 
     expect(
-      resolveWindowsPoeProcessHelperPath({
+      resolvePoeProcessHelperPath({
+        platform: "win32",
         cwd: "C:\\repo",
         env: {
           HINEKORA_POE_PROCESS_HELPER_PATH: configuredPath,

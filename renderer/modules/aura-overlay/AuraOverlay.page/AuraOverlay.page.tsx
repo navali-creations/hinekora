@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
 
 import { OverlayExitNotice } from "~/renderer/components/OverlayExitNotice/OverlayExitNotice";
+import { AuraCaptureStatus } from "~/renderer/modules/aura-overlay/AuraOverlay.components/AuraCaptureStatus/AuraCaptureStatus";
 import { AuraEditingNotice } from "~/renderer/modules/aura-overlay/AuraOverlay.components/AuraEditingNotice/AuraEditingNotice";
 import { AuraLockHandoffNotice } from "~/renderer/modules/aura-overlay/AuraOverlay.components/AuraLockHandoffNotice/AuraLockHandoffNotice";
 import { AuraOverlayAlignmentGuides } from "~/renderer/modules/aura-overlay/AuraOverlay.components/AuraOverlayAlignmentGuides/AuraOverlayAlignmentGuides";
@@ -133,10 +134,6 @@ function AuraOverlayPage() {
     };
   }, []);
 
-  const handleLockAurasClick = () => {
-    void lockAuraOverlay();
-  };
-
   const { startAddAuraSelection } = useAuraOverlayAddAuraSelection({
     lockAuraOverlay,
     profile,
@@ -175,6 +172,7 @@ function AuraOverlayPage() {
       onPointerUp={handleAreaPointerUp}
     >
       <ProfileMutationError className={styles.profileError ?? ""} />
+      <AuraCaptureStatus />
       {profile?.overlayPlacements.map((placement) => {
         const crop = cropRegionsById.get(placement.cropRegionId);
         if (!crop) {
@@ -238,7 +236,7 @@ function AuraOverlayPage() {
             onAddAura={handleAddAuraClick}
             onAddArchedAura={handleAddArcClick}
             onAddPointerAura={addPointAura}
-            onLockAuras={handleLockAurasClick}
+            onLockAuras={lockAuraOverlay}
           />
         </>
       )}

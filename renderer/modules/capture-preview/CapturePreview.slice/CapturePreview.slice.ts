@@ -68,6 +68,77 @@ export const createCapturePreviewSlice: BoundStoreStateCreator<
 
   return {
     capturePreview: {
+      nativePreview: {
+        requestId: null,
+        isActive: false,
+        isStarting: false,
+        error: null,
+      },
+      nativePreviewRequestVersion: 0,
+      nativePreviewFreshSelection: false,
+      requestNewNativeSource: () => {
+        set((state) => {
+          state.capturePreview.nativePreviewFreshSelection = true;
+          state.capturePreview.nativePreviewRequestVersion += 1;
+        });
+      },
+      openNativePreview: () => {
+        const requestId = crypto.randomUUID();
+        const freshSelection = get().capturePreview.nativePreviewFreshSelection;
+        set((state) => {
+          state.capturePreview.nativePreviewFreshSelection = false;
+          state.capturePreview.nativePreview = {
+            requestId,
+            isActive: false,
+            isStarting: true,
+            error: null,
+          };
+        });
+        void window.electron.capturePreview
+          .startNativePreview(requestId, freshSelection)
+          .then((result) => {
+            if (get().capturePreview.nativePreview.requestId !== requestId)
+              return;
+            set((state) => {
+              state.capturePreview.nativePreview.isStarting = false;
+              state.capturePreview.nativePreview.isActive = result.ok;
+              state.capturePreview.nativePreview.error = result.ok
+                ? null
+                : result.error;
+            });
+          })
+          .catch((failure: unknown) => {
+            if (get().capturePreview.nativePreview.requestId !== requestId)
+              return;
+            set((state) => {
+              state.capturePreview.nativePreview.isStarting = false;
+              state.capturePreview.nativePreview.error =
+                failure instanceof Error
+                  ? failure.message
+                  : "Could not open capture preview";
+            });
+          });
+        return requestId;
+      },
+      finishNativePreview: (requestId) => {
+        if (get().capturePreview.nativePreview.requestId !== requestId)
+          return false;
+        set((state) => {
+          state.capturePreview.nativePreview = {
+            requestId: null,
+            isActive: false,
+            isStarting: false,
+            error: null,
+          };
+        });
+        return true;
+      },
+      closeNativePreview: async (requestId) => {
+        if (!get().capturePreview.finishNativePreview(requestId)) return;
+        await window.electron.capturePreview
+          .stopNativePreview(requestId)
+          .catch(() => undefined);
+      },
       sources: [],
       thumbnailsBySourceId: {},
       selectedSourceId: null,

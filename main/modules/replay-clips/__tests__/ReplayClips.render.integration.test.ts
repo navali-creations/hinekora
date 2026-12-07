@@ -24,7 +24,7 @@ afterEach(async () => {
   );
 });
 
-describe.runIf(isWindowsOS())(
+describe.runIf(isWindowsOS() || process.env.HINEKORA_LINUX_MEDIA_TESTS === "1")(
   "replay clip preview rendering integration",
   () => {
     it.each([false, true])(

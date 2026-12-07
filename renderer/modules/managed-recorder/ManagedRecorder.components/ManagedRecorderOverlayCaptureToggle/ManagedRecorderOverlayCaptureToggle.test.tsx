@@ -66,6 +66,27 @@ function getCheckbox(): HTMLInputElement {
 }
 
 describe("ManagedRecorderOverlayCaptureToggle", () => {
+  it("disables overlay exclusion when the platform does not support it", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "electron");
+    Object.defineProperty(window, "electron", {
+      configurable: true,
+      value: { managedRecorder: { supportsOverlayCaptureExclusion: false } },
+    });
+    try {
+      storeMocks.overlayCaptureProtectionEnabled = true;
+      await renderToggle();
+      expect(getCheckbox().disabled).toBe(true);
+      expect(getCheckbox().checked).toBe(false);
+      expect(container.innerHTML).toContain(
+        "Screen capture on Linux includes Hinekora overlays",
+      );
+      getCheckbox().click();
+      expect(storeMocks.updateSettings).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(window, "electron", original);
+      else Reflect.deleteProperty(window, "electron");
+    }
+  });
   beforeEach(() => {
     container = document.createElement("div");
     document.body.append(container);

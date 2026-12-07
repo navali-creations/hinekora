@@ -27,7 +27,7 @@ const playbackRateRenderCases = editorTimelinePlaybackRates.flatMap(
   (playbackRate) => timelineShapes.map((shape) => ({ playbackRate, shape })),
 );
 
-describe.runIf(isWindowsOS())(
+describe.runIf(isWindowsOS() || process.env.HINEKORA_LINUX_MEDIA_TESTS === "1")(
   "editor playback speed rendering integration",
   () => {
     let directory = "";

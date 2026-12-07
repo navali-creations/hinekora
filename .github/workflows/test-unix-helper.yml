@@ -1,0 +1,37 @@
+name: Unix Process Helper
+
+on:
+  push:
+    paths: ["helpers/poe-process-helper/**", ".github/workflows/test-unix-helper.yml"]
+  pull_request:
+    paths: ["helpers/poe-process-helper/**", ".github/workflows/test-unix-helper.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.96.1
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --manifest-path helpers/poe-process-helper/Cargo.toml --check
+      - run: cargo clippy --manifest-path helpers/poe-process-helper/Cargo.toml --locked -- -D warnings
+      - run: cargo test --manifest-path helpers/poe-process-helper/Cargo.toml --locked
+      - name: Install private Linux display server
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth
+      - name: Verify native Linux process and window discovery
+        if: runner.os == 'Linux'
+        run: >-
+          xvfb-run -a env HINEKORA_ISOLATED_X11_TEST=1
+          cargo test --manifest-path helpers/poe-process-helper/Cargo.toml --locked
+          platform::linux::tests::discovers_native_clients_and_observes_exit -- --ignored

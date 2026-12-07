@@ -72,7 +72,7 @@ export function createCaptureTargetFromPreviewSource(
   source: CapturePreviewSource,
 ): CaptureTarget {
   return {
-    kind: source.kind === "screen" ? "display" : "window",
+    kind: source.kind === "screen" ? "display" : source.kind,
     id: source.kind === "screen" ? (source.displayId ?? source.id) : source.id,
     label: createCaptureTargetLabelFromPreviewSource(source),
     game: source.game ?? null,
@@ -84,6 +84,7 @@ export function createCaptureTargetFromPreviewSource(
 export function createCapturePreviewSourcesWithGameFallback(
   sources: CapturePreviewSource[],
 ): CapturePreviewSource[] {
+  if (sources.some((source) => source.kind === "portal")) return sources;
   const unavailableGameSources = gameWindowFallbackOrder
     .filter(
       (game) =>
@@ -109,6 +110,10 @@ export function sourceMatchesCaptureTarget(
 ): boolean {
   if (!captureTarget) {
     return false;
+  }
+
+  if (source.kind === "portal" || captureTarget.kind === "portal") {
+    return source.kind === "portal" && captureTarget.kind === "portal";
   }
 
   if (captureTarget.kind === "display") {

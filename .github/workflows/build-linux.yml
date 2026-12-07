@@ -1,0 +1,83 @@
+name: Experimental Linux Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      noobs-tarball-url:
+        description: "Tested noobs fork tarball URL for this experimental build"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HINEKORA_LINUX_MEDIA_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pnpm-node
+        with:
+          node-version: 24.23.0
+          cache-version: v1-linux-experimental
+          install-command: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install isolated experimental recording runtime
+        env:
+          NOOBS_LINUX_URL: ${{ inputs.noobs-tarball-url }}
+        run: pnpm add --ignore-scripts --save-optional "noobs-linux@$NOOBS_LINUX_URL"
+      - uses: dtolnay/rust-toolchain@1.96.1
+      - name: Test Linux process helper
+        run: cargo test --manifest-path helpers/poe-process-helper/Cargo.toml --locked
+      - name: Install packaging and runtime libraries
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          rpm fakeroot libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1
+          libjansson4 libpulse0 libxcb-xinput0 libx11-xcb1 libgl1 libegl1
+          libpipewire-0.3-0 libpci3 libva2 libva-drm2 libva-x11-2
+          libvdpau1 libglib2.0-0t64 libxcb-shape0 libxv1
+          xvfb xauth dbus pipewire
+          sway xwayland xdg-desktop-portal wireplumber
+          meson ninja-build libinih-dev libsystemd-dev libwayland-dev
+          libpipewire-0.3-dev wayland-protocols
+      - name: Create build environment
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+        run: |
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            const keys = ["VITE_SENTRY_DSN", "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_SUPABASE_URL"];
+            writeFileSync(".env", keys.map(key => `${key}=${process.env[key] ?? ""}`).join("\n") + "\n");
+          '
+      - name: Verify Linux media rendering
+        run: pnpm test:main:media-integration
+      - name: Verify live aura mirroring with generated pixels
+        run: |
+          timeout 45s xvfb-run -a dbus-run-session -- env \
+            LIBGL_ALWAYS_SOFTWARE=1 \
+            node scripts/run-linux-electron.mjs --browser .github/scripts/smoke-linux-aura.mjs
+      - name: Build software portal test dependency
+        run: bash .github/scripts/build-test-portal.sh
+      - name: Verify concurrent OBS and aura capture through a real Wayland portal
+        env:
+          HINEKORA_ISOLATED_WAYLAND_TEST: "1"
+        run: bash .github/scripts/smoke-linux-wayland.sh
+      - name: Verify OBS recording under Electron
+        run: |
+          xvfb-run -a dbus-run-session -- env \
+            LIBGL_ALWAYS_SOFTWARE=1 \
+            node scripts/run-linux-electron.mjs --node .github/scripts/smoke-linux-recording.mjs
+      - name: Build and verify experimental Linux packages
+        run: pnpm build:linux
+      - uses: actions/upload-artifact@v8
+        with:
+          name: distributables-linux
+          path: |
+            out/make/**/*.deb
+            out/make/**/*.rpm
+            out/make/*.tar.gz
+          if-no-files-found: error

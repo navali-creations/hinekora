@@ -5,6 +5,7 @@ import { basename, dirname, join, normalize, resolve } from "node:path";
 import { app, screen } from "electron";
 
 import { BookmarksService } from "~/main/modules/bookmarks";
+import type { NativePreviewBounds } from "~/main/modules/capture-preview/CapturePreview.dto";
 import { CaptureProfilesService } from "~/main/modules/capture-profiles";
 import { WindowName } from "~/main/modules/main-window/MainWindow.types";
 import {
@@ -32,6 +33,11 @@ import {
   safeErrorMessage,
 } from "~/main/utils/ipc-validation";
 import { registerGuardedIpcHandler } from "~/main/utils/ipc-window-roles";
+import {
+  getNoobsBinPath,
+  getNoobsExecutablePath,
+  getNoobsPackageName,
+} from "~/main/utils/noobs-runtime";
 
 import {
   type CaptureTarget,
@@ -65,6 +71,7 @@ import {
   type NoobsApi,
   type NoobsSignal,
 } from "./ManagedRecorder.noobs";
+import { PortalRestoreTokens } from "./ManagedRecorder.portal";
 import {
   createManagedRecorderStatusForIpcEvent,
   publishManagedRecorderCaptureMode,
@@ -130,7 +137,6 @@ const AUTO_START_CAPTURE_RETRY_MS = 2_500;
 const CAPTURE_WINDOW_UNAVAILABLE_ERROR =
   "Selected capture window is not available yet";
 const NATIVE_RECORDING_RESOLUTION = "native";
-const WINDOWS_PATH_DELIMITER = ";";
 const FALLBACK_RECORDING_RESOLUTION: ManagedRecorderResolution = {
   width: 1920,
   height: 1080,
@@ -212,9 +218,22 @@ class ManagedRecorderService {
   private captureMode: ManagedRecorderCaptureMode = "rewind";
   private activeRecordingMode: ManagedRecordingMode | null = null;
   private startingRecordingMode: ManagedRecordingMode | null = null;
+  private recordingStartGeneration = 0;
   private captureSourceName: string | null = null;
   private captureSourceKey: string | null = null;
   private captureSourceResolution: ManagedRecorderResolution | null = null;
+  private captureSourcePortalKey: string | null = null;
+  private nativePreviewParent: Buffer | null = null;
+  private nativePreviewActive = false;
+  private nativePreviewGeneration = 0;
+  private portalTokensStore: PortalRestoreTokens | null = null;
+
+  private get portalTokens(): PortalRestoreTokens {
+    this.portalTokensStore ??= new PortalRestoreTokens(
+      join(app.getPath("userData"), "pipewire-restore-tokens.json"),
+    );
+    return this.portalTokensStore;
+  }
   private audioSourceNames: Record<
     ManagedRecorderAudioDeviceKind,
     string | null
@@ -260,7 +279,7 @@ class ManagedRecorderService {
     return ManagedRecorderService.instance;
   }
 
-  constructor() {
+  constructor(private readonly platform: NodeJS.Platform = process.platform) {
     const finalizationStore = new PendingRunRecordingFinalizationStore(
       join(app.getPath("userData"), pendingRunRecordingFinalizationFileName),
     );
@@ -307,6 +326,135 @@ class ManagedRecorderService {
 
   getCaptureMode(): ManagedRecorderCaptureMode {
     return this.captureMode;
+  }
+
+  async startNativePreview(
+    parentHandle: Buffer,
+    bounds: NativePreviewBounds,
+    freshSelection = false,
+  ): Promise<void> {
+    if (this.platform !== "linux")
+      throw new Error("Native capture preview is only available on Linux");
+    if (this.status.recording || this.status.isStartingRecording)
+      throw new Error("Stop recording before opening the preview");
+    const generation = ++this.nativePreviewGeneration;
+    await this.ensureNoobsRuntimeInitialized();
+    if (generation !== this.nativePreviewGeneration)
+      throw new Error("Capture selection was cancelled");
+    if (freshSelection) {
+      this.portalTokens.delete(this.portalTokenKey());
+      this.removeCaptureSource();
+    }
+    this.configureCaptureSource();
+    await this.waitForPortalCapture(
+      () => generation !== this.nativePreviewGeneration,
+    );
+    if (generation !== this.nativePreviewGeneration)
+      throw new Error("Capture selection was cancelled");
+    if (this.status.recording || this.status.isStartingRecording)
+      throw new Error("Stop recording before opening the preview");
+    if (
+      !this.noobs?.InitPreview ||
+      !this.noobs.ConfigurePreview ||
+      !this.noobs.ShowPreview ||
+      !this.noobs.DisablePreview
+    )
+      throw new Error("OBS runtime does not support native preview");
+    if (!this.nativePreviewParent?.equals(parentHandle)) {
+      this.noobs.InitPreview(parentHandle);
+      this.nativePreviewParent = Buffer.from(parentHandle);
+    }
+    const source = this.captureSourceResolution;
+    if (source) {
+      this.noobs.ResetVideoContext?.(
+        30,
+        FALLBACK_RECORDING_RESOLUTION.width,
+        FALLBACK_RECORDING_RESOLUTION.height,
+      );
+      this.fitCaptureSourceToCanvas(FALLBACK_RECORDING_RESOLUTION);
+    }
+    this.nativePreviewActive = true;
+    this.updateNativePreview(bounds);
+  }
+
+  updateNativePreview(bounds: NativePreviewBounds): void {
+    if (this.platform === "linux" && this.nativePreviewActive) {
+      this.noobs?.ConfigurePreview?.(
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height,
+      );
+      this.noobs?.ShowPreview?.();
+    }
+  }
+
+  stopNativePreview(): void {
+    this.nativePreviewGeneration += 1;
+    if (this.platform !== "linux") return;
+    if (this.nativePreviewActive) this.noobs?.DisablePreview?.();
+    this.nativePreviewActive = false;
+    if (!this.status.recording && !this.status.isStartingRecording)
+      this.removeCaptureSource();
+  }
+
+  private async waitForPortalCapture(
+    cancelled: () => boolean = () => false,
+  ): Promise<void> {
+    const name = this.captureSourceName;
+    const deadline = Date.now() + 120_000;
+    while (name && name === this.captureSourceName && !cancelled()) {
+      const state = this.noobs?.GetSourceCaptureState?.(name);
+      if (state === "cancelled" || state === "failed" || state === "missing") {
+        this.removeCaptureSource();
+        throw new Error(
+          state === "cancelled"
+            ? "Capture selection was cancelled"
+            : "Capture selection failed. Choose a window or screen and try again.",
+        );
+      }
+      const resolution =
+        state === "pending"
+          ? null
+          : this.readCaptureSourceResolution(name, false);
+      if (resolution) {
+        this.captureSourceResolution = resolution;
+        try {
+          if (this.captureSourcePortalKey)
+            this.portalTokens.set(
+              this.captureSourcePortalKey,
+              this.noobs?.GetSourceSettings?.(name)?.RestoreToken,
+            );
+        } catch {
+          logWarn(
+            MANAGED_RECORDER_LOG_SCOPE,
+            "Could not persist the Linux capture selection",
+          );
+        }
+        return;
+      }
+      if (Date.now() >= deadline) {
+        this.removeCaptureSource();
+        throw new Error(
+          "Capture selection timed out. Choose a window or screen in the system dialog and try again.",
+        );
+      }
+      await new Promise<void>((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    throw new Error("Capture selection was cancelled");
+  }
+
+  private portalTokenKey(): string {
+    const settings = SettingsStoreService.getInstance().get();
+    return (
+      this.resolveConfiguredCaptureProfile(settings)?.id ?? settings.activeGame
+    );
+  }
+
+  private audioSourceType(kind: ManagedRecorderAudioDeviceKind): string {
+    if (this.platform === "linux")
+      return kind === "input" ? "pulse_input_capture" : "pulse_output_capture";
+    return MANAGED_AUDIO_SOURCE_TYPES[kind];
   }
 
   onDidChange(listener: ManagedRecorderChangeListener): () => void {
@@ -460,12 +608,15 @@ class ManagedRecorderService {
     if (!this.beginRecordingStart("buffer")) {
       return this.status;
     }
+    const generation = this.recordingStartGeneration;
+    const cancelled = () => generation !== this.recordingStartGeneration;
 
     try {
       if (!(await this.ensureActiveGameRunning())) {
         this.setStatus({ isStartingRecording: false, activeGame: null });
         return this.status;
       }
+      if (cancelled()) return this.status;
 
       logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Replay buffer start requested", {
         outputDirectorySet: this.status.outputDirectory !== null,
@@ -475,7 +626,8 @@ class ManagedRecorderService {
         MANAGED_RECORDER_LOG_SCOPE,
         "Initializing recorder for replay buffer",
       );
-      await this.initialize();
+      await this.initialize(cancelled);
+      if (cancelled()) return this.status;
       logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Recorder initialization ready", {
         initialized: this.status.initialized,
         runtimePathSet: this.status.runtimePath !== null,
@@ -524,6 +676,7 @@ class ManagedRecorderService {
         ...createSafePathLogFields(session.directory, "session"),
       });
     } catch (error) {
+      if (cancelled()) return this.status;
       this.activeRecordingMode = null;
       this.activeRecordingBaselinePaths = new Set();
       logError(MANAGED_RECORDER_LOG_SCOPE, "Replay buffer start failed", {
@@ -546,6 +699,7 @@ class ManagedRecorderService {
   }
 
   stopBuffer(): Promise<ManagedRecorderStatus> {
+    this.cancelPendingRecordingStart("buffer");
     if (this.bufferStopRequest) {
       return this.bufferStopRequest;
     }
@@ -625,15 +779,19 @@ class ManagedRecorderService {
     if (!this.beginRecordingStart("run")) {
       return this.status;
     }
+    const generation = this.recordingStartGeneration;
+    const cancelled = () => generation !== this.recordingStartGeneration;
 
     try {
       if (!(await this.ensureActiveGameRunning())) {
         this.setStatus({ isStartingRecording: false, activeGame: null });
         return this.status;
       }
+      if (cancelled()) return this.status;
 
       logInfo(MANAGED_RECORDER_LOG_SCOPE, "Starting full run recording");
-      await this.initialize();
+      await this.initialize(cancelled);
+      if (cancelled()) return this.status;
       if (!this.noobs) {
         throw new Error("noobs module is not installed");
       }
@@ -684,6 +842,7 @@ class ManagedRecorderService {
         ...createSafePathLogFields(session.directory, "session"),
       });
     } catch (error) {
+      if (cancelled()) return this.status;
       this.activeRecordingMode = null;
       this.activeRecordingBaselinePaths = new Set();
       logError(MANAGED_RECORDER_LOG_SCOPE, "Full run recording start failed", {
@@ -706,6 +865,7 @@ class ManagedRecorderService {
   }
 
   stopRunRecording(): Promise<ManagedRecorderStatus> {
+    this.cancelPendingRecordingStart("run");
     if (this.runRecordingStopRequest) {
       return this.runRecordingStopRequest;
     }
@@ -1181,6 +1341,7 @@ class ManagedRecorderService {
 
   private async applyGameRunningState(gameRunning: boolean): Promise<void> {
     if (!gameRunning) {
+      this.cancelPendingRecordingStart();
       this.clearAutoStartRetry();
     }
 
@@ -1267,8 +1428,9 @@ class ManagedRecorderService {
     return game === "poe2" ? "Path of Exile 2" : "Path of Exile 1";
   }
 
-  private async initialize(): Promise<void> {
+  private async initialize(cancelled = () => false): Promise<void> {
     const runtimePath = await this.ensureNoobsRuntimeInitialized();
+    if (cancelled()) throw new Error("Capture selection was cancelled");
     const outputDirectory = this.resolveOutputDirectory();
 
     logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Ensuring recorder output paths", {
@@ -1277,6 +1439,8 @@ class ManagedRecorderService {
     this.ensureOutputDirectories(outputDirectory);
     logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Configuring capture source");
     this.configureCaptureSource();
+    if (this.platform === "linux") await this.waitForPortalCapture(cancelled);
+    if (cancelled()) throw new Error("Capture selection was cancelled");
     logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Capture source ready");
     logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Configuring audio sources");
     this.configureAudioSources();
@@ -1315,7 +1479,7 @@ class ManagedRecorderService {
 
     if (!this.noobs) {
       logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Loading noobs native module");
-      this.noobs = await loadNoobsApi(importNoobsModule);
+      this.noobs = await loadNoobsApi(importNoobsModule, this.platform);
       logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Noobs native module loaded", {
         loaded: this.noobs !== null,
       });
@@ -1424,6 +1588,7 @@ class ManagedRecorderService {
     const videoEncoder = resolveManagedVideoEncoder(
       requestedVideoEncoder,
       availableVideoEncoders,
+      this.platform,
     );
     const videoEncoderSettings = resolveManagedVideoEncoderSettings(
       videoEncoder,
@@ -1438,6 +1603,7 @@ class ManagedRecorderService {
       rateControl: videoEncoderSettings.rate_control,
       crf: videoEncoderSettings.crf ?? null,
       cqp: videoEncoderSettings.cqp ?? null,
+      qp: videoEncoderSettings.qp ?? null,
       adaptiveQuantization: videoEncoderSettings.adaptive_quantization ?? null,
       preset: videoEncoderSettings.preset ?? null,
       multipass: videoEncoderSettings.multipass ?? null,
@@ -1461,6 +1627,7 @@ class ManagedRecorderService {
       rateControl: videoEncoderSettings.rate_control,
       crf: videoEncoderSettings.crf ?? null,
       cqp: videoEncoderSettings.cqp ?? null,
+      qp: videoEncoderSettings.qp ?? null,
       adaptiveQuantization: videoEncoderSettings.adaptive_quantization ?? null,
       preset: videoEncoderSettings.preset ?? null,
       multipass: videoEncoderSettings.multipass ?? null,
@@ -1508,7 +1675,7 @@ class ManagedRecorderService {
       return [];
     }
 
-    const sourceType = MANAGED_AUDIO_SOURCE_TYPES[kind];
+    const sourceType = this.audioSourceType(kind);
     let sourceName: string | null = null;
 
     try {
@@ -1568,24 +1735,32 @@ class ManagedRecorderService {
   }
 
   private configureNoobsProcessEnvironment(runtimePath: string): void {
-    const runtimeBinPath = join(runtimePath, "bin");
-    const currentPath = process.env.Path ?? process.env.PATH ?? "";
+    const runtimeBinPath = getNoobsBinPath(runtimePath, this.platform);
+    const pathDelimiter = this.platform === "win32" ? ";" : ":";
+    const currentPath =
+      this.platform === "win32"
+        ? (process.env.Path ?? process.env.PATH ?? "")
+        : (process.env.PATH ?? "");
     const currentPathEntries = currentPath
-      .split(WINDOWS_PATH_DELIMITER)
-      .map((entry) => entry.trim().toLowerCase());
+      .split(pathDelimiter)
+      .map((entry) =>
+        this.platform === "win32" ? entry.trim().toLowerCase() : entry.trim(),
+      );
     const hasRuntimeBinPath = currentPathEntries.includes(
-      runtimeBinPath.toLowerCase(),
+      this.platform === "win32" ? runtimeBinPath.toLowerCase() : runtimeBinPath,
     );
     const nextPath = hasRuntimeBinPath
       ? currentPath
-      : [runtimeBinPath, currentPath]
-          .filter(Boolean)
-          .join(WINDOWS_PATH_DELIMITER);
+      : [runtimeBinPath, currentPath].filter(Boolean).join(pathDelimiter);
 
-    process.env.Path = nextPath;
+    if (this.platform === "win32") process.env.Path = nextPath;
     process.env.PATH = nextPath;
 
-    const muxPath = join(runtimeBinPath, "obs-ffmpeg-mux.exe");
+    const muxPath = getNoobsExecutablePath(
+      runtimePath,
+      "obs-ffmpeg-mux",
+      this.platform,
+    );
     if (existsSync(muxPath)) {
       process.env.FFMPEG_MUX = muxPath;
     }
@@ -1602,8 +1777,8 @@ class ManagedRecorderService {
     }
 
     const target = this.resolveCaptureTarget();
-    const sourceType = resolveManagedCaptureSourceType(target);
-    const sourceKey = `${sourceType}:${target.id}`;
+    const sourceType = resolveManagedCaptureSourceType(target, this.platform);
+    const sourceKey = `${sourceType}:${target.id}${this.platform === "linux" ? `:${this.portalTokenKey()}` : ""}`;
     if (this.captureSourceName && this.captureSourceKey === sourceKey) {
       return;
     }
@@ -1618,7 +1793,18 @@ class ManagedRecorderService {
       targetKind: target.kind,
       sourceType,
     });
-    const sourceName = this.noobs.CreateSource("Hinekora Capture", sourceType);
+    const restoreToken =
+      this.platform === "linux"
+        ? this.portalTokens.get(this.portalTokenKey())
+        : undefined;
+    const sourceName =
+      this.platform === "linux"
+        ? this.noobs.CreateSource(
+            "Hinekora Capture",
+            sourceType,
+            restoreToken ? { RestoreToken: restoreToken } : {},
+          )
+        : this.noobs.CreateSource("Hinekora Capture", sourceType);
     let sourceAddedToScene = false;
     try {
       logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "noobs.CreateSource returned");
@@ -1635,9 +1821,11 @@ class ManagedRecorderService {
         "noobs.GetSourceSettings returned",
       );
       const configuredSettings =
-        target.kind === "window"
-          ? this.createWindowSourceSettings(sourceName, settings, target)
-          : this.createDisplaySourceSettings(sourceName, settings, target);
+        this.platform === "linux"
+          ? settings
+          : target.kind === "window"
+            ? this.createWindowSourceSettings(sourceName, settings, target)
+            : this.createDisplaySourceSettings(sourceName, settings, target);
 
       logInfoSync(
         MANAGED_RECORDER_LOG_SCOPE,
@@ -1667,6 +1855,8 @@ class ManagedRecorderService {
         this.readCaptureSourceResolution(sourceName);
       this.captureSourceName = sourceName;
       this.captureSourceKey = sourceKey;
+      this.captureSourcePortalKey =
+        this.platform === "linux" ? this.portalTokenKey() : null;
       this.captureSourceResolution = captureSourceResolution;
       logInfo(MANAGED_RECORDER_LOG_SCOPE, "Capture source configured", {
         targetKind: target.kind,
@@ -1692,6 +1882,7 @@ class ManagedRecorderService {
     this.captureSourceName = null;
     this.captureSourceKey = null;
     this.captureSourceResolution = null;
+    this.captureSourcePortalKey = null;
   }
 
   private deleteCreatedSource(
@@ -1738,7 +1929,7 @@ class ManagedRecorderService {
       throw new Error("Packaged OBS runtime cannot configure audio sources");
     }
 
-    const sourceType = MANAGED_AUDIO_SOURCE_TYPES[kind];
+    const sourceType = this.audioSourceType(kind);
     const sourceKey = `${sourceType}:${deviceId}`;
     if (
       this.audioSourceNames[kind] &&
@@ -1805,6 +1996,12 @@ class ManagedRecorderService {
   private resolveCaptureTarget(): CaptureTarget {
     const settings = SettingsStoreService.getInstance().get();
     const profile = this.resolveConfiguredCaptureProfile(settings);
+    if (this.platform === "linux")
+      return {
+        kind: "portal",
+        id: "portal:desktop",
+        label: "System window or screen picker",
+      };
     if (
       profile?.captureTarget &&
       this.isCaptureTargetCompatibleWithGame(
@@ -1851,6 +2048,7 @@ class ManagedRecorderService {
     target: CaptureTarget,
     activeGame: GameId,
   ): boolean {
+    if (target.kind === "portal") return this.platform === "linux";
     return (
       target.kind !== "window" || !target.game || target.game === activeGame
     );
@@ -1921,13 +2119,16 @@ class ManagedRecorderService {
 
   private readCaptureSourceResolution(
     sourceName: string,
+    logNativeCalls = true,
   ): ManagedRecorderResolution | null {
     try {
-      logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Calling noobs.GetSourcePos");
+      if (logNativeCalls)
+        logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "Calling noobs.GetSourcePos");
       const position = this.noobs?.GetSourcePos?.(sourceName);
-      logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "noobs.GetSourcePos returned", {
-        hasPosition: position !== undefined && position !== null,
-      });
+      if (logNativeCalls)
+        logInfoSync(MANAGED_RECORDER_LOG_SCOPE, "noobs.GetSourcePos returned", {
+          hasPosition: position !== undefined && position !== null,
+        });
       if (
         position &&
         Number.isFinite(position.width) &&
@@ -2521,6 +2722,15 @@ class ManagedRecorderService {
   }
 
   private refreshRuntimeAvailability(): void {
+    if (this.platform !== "win32" && this.platform !== "linux") {
+      this.status = {
+        ...this.status,
+        available: false,
+        runtimePath: null,
+        error: "Recording is not supported on this platform yet",
+      };
+      return;
+    }
     const runtimePath = this.resolveNoobsRuntimePath();
     this.status = {
       ...this.status,
@@ -2567,6 +2777,7 @@ class ManagedRecorderService {
   }
 
   private resolveNoobsRuntimePath(): string | null {
+    const packageName = getNoobsPackageName(this.platform);
     const configured = process.env.HINEKORA_NOOBS_PATH?.trim();
     const resourcesPath =
       typeof process.resourcesPath === "string" ? process.resourcesPath : null;
@@ -2577,26 +2788,26 @@ class ManagedRecorderService {
             resourcesPath,
             "app.asar.unpacked",
             "node_modules",
-            "noobs",
+            packageName,
             "dist",
           )
         : null,
       resourcesPath
-        ? resolve(resourcesPath, "node_modules", "noobs", "dist")
+        ? resolve(resourcesPath, "node_modules", packageName, "dist")
         : null,
     ];
     const developmentCandidates = [
       configured && !app.isPackaged ? resolve(configured) : null,
-      resolve(currentDir, "../../node_modules/noobs/dist"),
+      resolve(currentDir, "../../node_modules", packageName, "dist"),
       resolve(
         process.cwd(),
         "apps",
         "desktop",
         "node_modules",
-        "noobs",
+        packageName,
         "dist",
       ),
-      resolve(process.cwd(), "node_modules", "noobs", "dist"),
+      resolve(process.cwd(), "node_modules", packageName, "dist"),
       ...packagedCandidates,
     ].filter((candidate): candidate is string => candidate !== null);
     const candidates = app.isPackaged
@@ -2863,6 +3074,22 @@ class ManagedRecorderService {
     if (this.startingRecordingMode === mode) {
       this.startingRecordingMode = null;
     }
+  }
+
+  private cancelPendingRecordingStart(mode = this.startingRecordingMode): void {
+    if (
+      this.platform !== "linux" ||
+      !mode ||
+      mode !== this.startingRecordingMode
+    )
+      return;
+    this.recordingStartGeneration += 1;
+    this.removeCaptureSource();
+    this.setStatus({
+      isStartingRecording: false,
+      activeGame: null,
+      error: null,
+    });
   }
 
   private resolveRecordingStartBlockedMessage(

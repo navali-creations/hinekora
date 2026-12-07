@@ -86,6 +86,64 @@ test.afterEach(async ({ page }) => {
   await expectNoUnexpectedDashboardBridgeCalls(page);
 });
 
+test("changes the Linux recording source and cleans up previews when switching games", async ({
+  page,
+}) => {
+  await setupDashboardE2E(page, {
+    captureSources: [
+      {
+        id: "portal:desktop",
+        name: "System window or screen picker",
+        kind: "portal",
+        displayId: null,
+        width: null,
+        height: null,
+        thumbnailDataUrl: null,
+      },
+    ],
+  });
+  await page.getByRole("button", { name: "Show Preview", exact: true }).click();
+  const change = page.getByRole("button", {
+    name: "Change recording source",
+    exact: true,
+  });
+  await expect(change).toBeVisible();
+  await change.click();
+  await expect
+    .poll(
+      async () =>
+        (await getDashboardE2ECalls(page)).nativePreviewRequests.at(-1)
+          ?.freshSelection,
+    )
+    .toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await getDashboardE2ECalls(page)).nativePreviewClosedEvents.length,
+    )
+    .toBe(1);
+  await expect(change).toBeVisible();
+  const calls = await getDashboardE2ECalls(page);
+  expect(
+    new Set(calls.nativePreviewRequests.map((request) => request.requestId))
+      .size,
+  ).toBe(2);
+  expect(calls.nativePreviewRequests[0]?.freshSelection).toBe(false);
+  expect(calls.startRunRecordingCount).toBe(0);
+  await page.getByRole("button", { name: "Stop Preview", exact: true }).click();
+  await expect(change).toBeHidden();
+  await page.getByRole("button", { name: "Show Preview", exact: true }).click();
+  await expect(change).toBeVisible();
+  const activeRequest = (
+    await getDashboardE2ECalls(page)
+  ).nativePreviewRequests.at(-1)?.requestId;
+  await selectAppBarGame(page, "poe1");
+  await expect(change).toBeHidden();
+  await expect
+    .poll(async () => (await getDashboardE2ECalls(page)).nativePreviewStops)
+    .toContain(activeRequest);
+});
+
 test("prevents Live Preview refresh loops and covers source preview controls", async ({
   page,
 }) => {

@@ -28,6 +28,8 @@ import {
 } from "./poe-process-fixture";
 
 interface AuraOverlayE2ECalls {
+  captureRequestCount: number;
+  captureFailures: { sourceId: string; error: string }[];
   preparedDisplayMediaSourceIds: string[];
   profileUpdates: ProfileUpdateInput[];
   selectCropRegionCalls: SelectCropRegionOptions[];
@@ -36,6 +38,7 @@ interface AuraOverlayE2ECalls {
 }
 
 interface AuraOverlayE2EFixture {
+  denySystemCaptureOnce: boolean;
   captureSources: CapturePreviewSource[];
   now: string;
   profile: Profile;
@@ -44,6 +47,7 @@ interface AuraOverlayE2EFixture {
 }
 
 interface AuraOverlayE2EOptions {
+  denySystemCaptureOnce?: boolean;
   captureSources?: CapturePreviewSource[];
   noCaptureTarget?: boolean;
   overlapHelpWithArchedAura?: boolean;
@@ -122,6 +126,7 @@ function createAuraOverlayE2EFixture(
   options: AuraOverlayE2EOptions = {},
 ): AuraOverlayE2EFixture {
   return {
+    denySystemCaptureOnce: options.denySystemCaptureOnce === true,
     captureSources: options.captureSources ?? [
       {
         displayId: "1",
@@ -216,6 +221,8 @@ async function setupAuraOverlayE2E(
       let profile = clone(fixture.profile);
       const settings = clone(fixture.settings);
       const calls: AuraOverlayE2ECalls = {
+        captureRequestCount: 0,
+        captureFailures: [],
         preparedDisplayMediaSourceIds: [],
         profileUpdates: [],
         selectCropRegionCalls: [],
@@ -242,17 +249,45 @@ async function setupAuraOverlayE2E(
           "aura overlay",
         );
 
+      const isSystemCapture = fixture.captureSources.some(
+        (source) => source.kind === "portal",
+      );
+      const sourceCanvas = document.createElement("canvas");
+      sourceCanvas.width = 1920;
+      sourceCanvas.height = 1080;
+      let colour = 40;
+      const paint = () => {
+        const context = sourceCanvas.getContext("2d");
+        if (context) {
+          context.fillStyle = `rgb(${(colour++ % 200) + 40}, 70, 90)`;
+          context.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+        }
+      };
+      if (isSystemCapture) {
+        paint();
+        window.setInterval(paint, 33);
+      }
       Object.defineProperty(navigator, "mediaDevices", {
         configurable: true,
         value: {
           getDisplayMedia: async () => {
+            calls.captureRequestCount += 1;
+            if (
+              isSystemCapture &&
+              fixture.denySystemCaptureOnce &&
+              calls.captureRequestCount === 1
+            )
+              throw new DOMException("Capture cancelled", "NotAllowedError");
+            if (isSystemCapture) return sourceCanvas.captureStream(30);
             return new MediaStream();
           },
         },
       });
-      HTMLMediaElement.prototype.play = async function play() {
-        return undefined;
-      };
+      if (!isSystemCapture) {
+        HTMLMediaElement.prototype.play = async function play() {
+          return undefined;
+        };
+      }
 
       (
         window as unknown as {
@@ -271,6 +306,9 @@ async function setupAuraOverlayE2E(
           prepareDisplayMediaSource: async (sourceId) => {
             calls.preparedDisplayMediaSourceIds.push(sourceId);
             return true;
+          },
+          reportFailure: (sourceId, error) => {
+            calls.captureFailures.push({ sourceId, error });
           },
         }),
         overlayWindows: createBridgeDomain<

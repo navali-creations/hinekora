@@ -148,6 +148,33 @@ afterEach(() => {
 });
 
 describe("AuraManagerOverlaysService", () => {
+  it.each(["win32", "linux"] as const)(
+    "keeps Linux aura video running in the background without changing %s defaults",
+    async (platform) => {
+      const profile = createAuraProfile();
+      vi.spyOn(ProfilesService, "getInstance").mockReturnValue({
+        list: () => [profile],
+        update: vi.fn(),
+      } as unknown as ProfilesService);
+      electronMocks.browserWindowFactory.mockReturnValue(createFakeWindow());
+      const coordinator = new GameOverlayCoordinator();
+      const service = new AuraManagerOverlaysService(
+        coordinator,
+        undefined,
+        undefined,
+        undefined,
+        platform,
+      );
+      service.setGameRunningActive(true);
+      coordinator.setGameRunningActive(true);
+      coordinator.setPoeFocusActive(true);
+      await service.show(profile.id);
+      const options = electronMocks.BrowserWindow.mock.calls[0]?.[0];
+      expect(options?.webPreferences?.backgroundThrottling).toBe(
+        platform === "linux" ? false : undefined,
+      );
+    },
+  );
   it("shows one click-through full-display aura overlay for all placements", async () => {
     const profile = createAuraProfile();
     vi.spyOn(ProfilesService, "getInstance").mockReturnValue({

@@ -35,6 +35,8 @@ interface AuraHistoryTransition {
 
 interface AuraOverlaySlice {
   auraOverlay: {
+    captureRequestVersion: number;
+    captureState: AuraOverlayCaptureState | null;
     addAuraRequest: AuraAddRequest | null;
     addAuraSelectionError: string | null;
     addingAuraShape: CropRegionSelectionShape | null;
@@ -43,6 +45,8 @@ interface AuraOverlaySlice {
     selectedPlacementId: string | null;
     clearAreaSelection: () => void;
     clearPlacementSelection: () => void;
+    requestCaptureSource: () => void;
+    setCaptureState: (state: AuraOverlayCaptureState | null) => void;
     moveAreaSelection: (deltaX: number, deltaY: number) => void;
     recordAuraHistory: (profile: Profile) => void;
     redoAuraHistory: (profile: Profile) => AuraHistoryTransition | null;
@@ -55,6 +59,12 @@ interface AuraOverlaySlice {
     setAreaSelection: (selection: AuraOverlayAreaSelection | null) => void;
     undoAuraHistory: (profile: Profile) => AuraHistoryTransition | null;
   };
+}
+
+interface AuraOverlayCaptureState {
+  error: string | null;
+  isActive: boolean;
+  isStarting: boolean;
 }
 
 function appendHistorySnapshot(
@@ -118,6 +128,8 @@ const createAuraOverlaySlice: BoundStoreStateCreator<AuraOverlaySlice> = (
   get,
 ) => ({
   auraOverlay: {
+    captureRequestVersion: 0,
+    captureState: null,
     addAuraRequest: null,
     addAuraSelectionError: null,
     addingAuraShape: null,
@@ -129,6 +141,16 @@ const createAuraOverlaySlice: BoundStoreStateCreator<AuraOverlaySlice> = (
       undo: [],
     },
     selectedPlacementId: null,
+    requestCaptureSource: () => {
+      set((state) => {
+        state.auraOverlay.captureRequestVersion += 1;
+      });
+    },
+    setCaptureState: (captureState) => {
+      set((state) => {
+        state.auraOverlay.captureState = captureState;
+      });
+    },
     clearAreaSelection: () => {
       set((state) => {
         state.auraOverlay.areaSelection = null;

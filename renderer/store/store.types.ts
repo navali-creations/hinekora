@@ -162,6 +162,18 @@ export interface CaptureGuideSlice {
 
 export interface CapturePreviewSlice {
   capturePreview: {
+    nativePreview: {
+      requestId: string | null;
+      isActive: boolean;
+      isStarting: boolean;
+      error: string | null;
+    };
+    nativePreviewRequestVersion: number;
+    nativePreviewFreshSelection: boolean;
+    openNativePreview: () => string;
+    closeNativePreview: (requestId: string) => Promise<void>;
+    finishNativePreview: (requestId: string) => boolean;
+    requestNewNativeSource: () => void;
     sources: CapturePreviewSource[];
     thumbnailsBySourceId: Record<string, string | null | undefined>;
     selectedSourceId: string | null;

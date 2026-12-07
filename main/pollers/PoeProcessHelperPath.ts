@@ -1,23 +1,33 @@
 import { existsSync } from "node:fs";
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 
 type PathExists = (path: string) => boolean;
 
 const HELPER_PATH_ENV_VAR = "HINEKORA_POE_PROCESS_HELPER_PATH";
 const HELPER_RESOURCE_DIR = "poe-process-helper";
 const WINDOWS_HELPER_EXECUTABLE_NAME = "hinekora-poe-process-helper.exe";
+const UNIX_HELPER_EXECUTABLE_NAME = "hinekora-poe-process-helper";
 
-interface ResolveWindowsPoeProcessHelperPathOptions {
+interface ResolvePoeProcessHelperPathOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   isPackaged?: boolean;
   pathExists?: PathExists;
   resourcesPath?: string | null;
+  platform?: NodeJS.Platform;
 }
 
-function resolveWindowsPoeProcessHelperPath(
-  options: ResolveWindowsPoeProcessHelperPathOptions = {},
+function resolvePoeProcessHelperPath(
+  options: ResolvePoeProcessHelperPathOptions = {},
 ): string | null {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "win32" && platform !== "linux" && platform !== "darwin")
+    return null;
+  const paths = platform === "win32" ? win32 : posix;
+  const executableName =
+    platform === "win32"
+      ? WINDOWS_HELPER_EXECUTABLE_NAME
+      : UNIX_HELPER_EXECUTABLE_NAME;
   const pathExists = options.pathExists ?? existsSync;
   const env = options.env ?? process.env;
   const developmentPathsAllowed = options.isPackaged !== true;
@@ -33,39 +43,29 @@ function resolveWindowsPoeProcessHelperPath(
       : options.resourcesPath;
   if (resourcesPath) {
     candidates.push(
-      win32.join(
-        resourcesPath,
-        HELPER_RESOURCE_DIR,
-        WINDOWS_HELPER_EXECUTABLE_NAME,
-      ),
+      paths.join(resourcesPath, HELPER_RESOURCE_DIR, executableName),
     );
   }
 
   if (developmentPathsAllowed) {
     const cwd = options.cwd ?? process.cwd();
     candidates.push(
-      win32.join(
-        cwd,
-        "helpers",
-        "bin",
-        HELPER_RESOURCE_DIR,
-        WINDOWS_HELPER_EXECUTABLE_NAME,
-      ),
-      win32.join(
+      paths.join(cwd, "helpers", "bin", HELPER_RESOURCE_DIR, executableName),
+      paths.join(
         cwd,
         "helpers",
         "poe-process-helper",
         "target",
         "release",
-        WINDOWS_HELPER_EXECUTABLE_NAME,
+        executableName,
       ),
-      win32.join(
+      paths.join(
         cwd,
         "helpers",
         "poe-process-helper",
         "target",
         "debug",
-        WINDOWS_HELPER_EXECUTABLE_NAME,
+        executableName,
       ),
     );
   }
@@ -81,9 +81,9 @@ function resolveProcessResourcesPath(): string | null {
     : null;
 }
 
-export type { PathExists, ResolveWindowsPoeProcessHelperPathOptions };
+export type { PathExists, ResolvePoeProcessHelperPathOptions };
 export {
   HELPER_RESOURCE_DIR,
-  resolveWindowsPoeProcessHelperPath,
+  resolvePoeProcessHelperPath,
   WINDOWS_HELPER_EXECUTABLE_NAME,
 };

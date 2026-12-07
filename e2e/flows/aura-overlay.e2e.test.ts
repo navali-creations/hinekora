@@ -10,6 +10,92 @@ test.afterEach(async ({ page }) => {
   await expectNoUnexpectedAuraOverlayBridgeCalls(page);
 });
 
+test("mirrors a Linux source into live auras after cancellation, reselection, and locking", async ({
+  page,
+}) => {
+  await setupAuraOverlayE2E(page, {
+    captureSources: [
+      {
+        id: "portal:desktop",
+        name: "System window or screen picker",
+        kind: "portal",
+        displayId: null,
+        width: null,
+        height: null,
+        thumbnailDataUrl: null,
+      },
+    ],
+    withArchedAura: true,
+    denySystemCaptureOnce: true,
+  });
+  await expect(
+    page.getByText(
+      "Aura capture stopped. Choose a source to resume mirroring.",
+    ),
+  ).toBeVisible();
+  await page.waitForTimeout(600);
+  expect((await getAuraOverlayE2ECalls(page)).captureRequestCount).toBe(1);
+  await page.getByRole("button", { name: "Choose aura source" }).click();
+  await expect(
+    page.getByRole("button", { name: "Change aura source" }),
+  ).toBeVisible();
+  const auraVideo = page.locator("video").first();
+  await expect
+    .poll(() =>
+      auraVideo.evaluate(
+        (video) =>
+          (video as HTMLVideoElement).getVideoPlaybackQuality()
+            .totalVideoFrames,
+      ),
+    )
+    .toBeGreaterThan(1);
+  await page.getByRole("button", { name: "Change aura source" }).click();
+  await expect
+    .poll(async () => (await getAuraOverlayE2ECalls(page)).captureRequestCount)
+    .toBe(3);
+  await expect(
+    page.getByRole("button", { name: "Change aura source" }),
+  ).toBeEnabled();
+  await page
+    .getByRole("navigation", { name: "Aura placements" })
+    .getByRole("button", { name: "Arched aura 1" })
+    .click();
+  await page.getByLabel("Straighten", { exact: true }).check();
+  const frames = await auraVideo.evaluate(
+    (video) =>
+      (video as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames,
+  );
+  await page.getByRole("button", { name: "Lock auras", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Change aura source" }),
+  ).toBeHidden();
+  await expect
+    .poll(() =>
+      auraVideo.evaluate(
+        (video) =>
+          (video as HTMLVideoElement).getVideoPlaybackQuality()
+            .totalVideoFrames,
+      ),
+    )
+    .toBeGreaterThan(frames + 2);
+  const auraCanvas = page.locator('canvas[aria-label="Arched aura 1"]');
+  const readAuraPixel = () =>
+    auraCanvas.evaluate((canvas) => {
+      const context = (canvas as HTMLCanvasElement).getContext("2d");
+      const pixel = context?.getImageData(
+        Math.floor((canvas as HTMLCanvasElement).width / 2),
+        Math.floor((canvas as HTMLCanvasElement).height / 2),
+        1,
+        1,
+      ).data;
+      return pixel ? Array.from(pixel) : [];
+    });
+  await expect.poll(async () => (await readAuraPixel())[3]).toBe(255);
+  const pixel = await readAuraPixel();
+  await expect.poll(readAuraPixel).not.toEqual(pixel);
+  expect((await getAuraOverlayE2ECalls(page)).captureRequestCount).toBe(3);
+});
+
 test("adds an arched aura through the overlay workflow", async ({ page }) => {
   await setupAuraOverlayE2E(page);
 

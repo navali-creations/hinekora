@@ -19,7 +19,7 @@ import { logWarn } from "~/main/utils/app-log";
 import type { GameId } from "~/types";
 import {
   type PathExists,
-  resolveWindowsPoeProcessHelperPath,
+  resolvePoeProcessHelperPath,
 } from "./PoeProcessHelperPath";
 import {
   createHelperExitMessage,
@@ -101,7 +101,7 @@ class PoeProcessWatcher extends EventEmitter {
     this.helperRestartAttempts = 0;
     this.helperStartedAtMs = 0;
     this.registerProcessExitCleanup();
-    if (this.platform !== "win32") {
+    if (!["win32", "linux", "darwin"].includes(this.platform)) {
       this.markHelperUnavailable();
       return;
     }
@@ -185,9 +185,10 @@ class PoeProcessWatcher extends EventEmitter {
       return this.helperPath;
     }
 
-    return resolveWindowsPoeProcessHelperPath({
+    return resolvePoeProcessHelperPath({
       isPackaged: this.isPackaged,
       pathExists: this.pathExists,
+      platform: this.platform,
     });
   }
 

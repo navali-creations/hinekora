@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 import type noobs from "noobs";
 import {
@@ -187,7 +187,7 @@ afterEach(() => {
 });
 
 function createService(): ManagedRecorderService {
-  return new ManagedRecorderService();
+  return new ManagedRecorderService("win32");
 }
 
 function endPerformanceSensitiveActivity(
@@ -231,6 +231,10 @@ function createNoobsApi() {
       () => ({}),
     ),
     Init: vi.fn(),
+    InitPreview: vi.fn<typeof noobs.InitPreview>(),
+    ConfigurePreview: vi.fn<typeof noobs.ConfigurePreview>(),
+    ShowPreview: vi.fn<typeof noobs.ShowPreview>(),
+    DisablePreview: vi.fn<typeof noobs.DisablePreview>(),
     ListVideoEncoders: vi.fn(() => ["h264_texture_amf", "obs_x264"]),
     RemoveSourceFromScene: vi.fn<(sourceName: string) => void>(),
     ResetVideoContext: vi.fn(),
@@ -3790,7 +3794,7 @@ describe("ManagedRecorderService", () => {
     mkdirSync(runtimePath, { recursive: true });
     process.env.HINEKORA_NOOBS_PATH = runtimePath;
     electronMocks.isPackaged = true;
-    const service = new ManagedRecorderService() as unknown as {
+    const service = new ManagedRecorderService("win32") as unknown as {
       resolveNoobsRuntimePath(): string | null;
     };
 
@@ -3910,7 +3914,7 @@ describe("ManagedRecorderService", () => {
     );
 
     noobsMocks.loadNoobsApi.mockResolvedValueOnce(null);
-    const missingNoobs = new ManagedRecorderService() as unknown as {
+    const missingNoobs = new ManagedRecorderService("win32") as unknown as {
       configureNoobsProcessEnvironment(runtimePath: string): void;
       configureCaptureSource(): void;
       initialize(): Promise<void>;
@@ -3932,7 +3936,7 @@ describe("ManagedRecorderService", () => {
 
     const noobs = createNoobsApi();
     noobsMocks.loadNoobsApi.mockResolvedValueOnce(noobs);
-    const initialized = new ManagedRecorderService() as unknown as {
+    const initialized = new ManagedRecorderService("win32") as unknown as {
       configureNoobsProcessEnvironment(runtimePath: string): void;
       configureCaptureSource(): void;
       getStatus(): ManagedRecorderStatus;
@@ -3954,6 +3958,7 @@ describe("ManagedRecorderService", () => {
 
     expect(noobsMocks.loadNoobsApi).toHaveBeenCalledWith(
       noobsMocks.importNoobsModule,
+      "win32",
     );
     expect(initialized.configureNoobsProcessEnvironment).toHaveBeenCalledWith(
       runtimePath,
@@ -4340,7 +4345,7 @@ describe("ManagedRecorderService", () => {
 
   it("registers IPC handlers for recorder controls", async () => {
     const { handlers } = mockIpcMainHandlers();
-    const service = new ManagedRecorderService();
+    const service = new ManagedRecorderService("win32");
     const status = { ...service.getStatus(), initialized: true };
     const startBuffer = vi
       .spyOn(service, "startBuffer")
@@ -5246,5 +5251,538 @@ describe("ManagedRecorderService", () => {
       "Recorder status publication failed",
       { error: "publisher unavailable" },
     );
+  });
+});
+
+describe("Linux managed recorder", () => {
+  it("starts full recordings with an available Linux VAAPI encoder and QP settings", async () => {
+    const { service, noobs } = setup();
+    vi.spyOn(BookmarksService, "getInstance").mockReturnValue({
+      beginRecordingSession: vi.fn(),
+    } as unknown as BookmarksService);
+    noobs.ListVideoEncoders.mockReturnValue(["ffmpeg_vaapi_tex", "obs_x264"]);
+    await expect(service.startRunRecording()).resolves.toMatchObject({
+      runRecordingActive: true,
+      encoder: "ffmpeg_vaapi_tex",
+      error: null,
+    });
+    expect(noobs.SetVideoEncoder).toHaveBeenCalledWith("ffmpeg_vaapi_tex", {
+      keyint_sec: 1,
+      rate_control: "CQP",
+      qp: 30,
+    });
+    expect(noobs.StartRecording).toHaveBeenCalledWith(0);
+  });
+
+  it.each(["cancelled", "failed", "missing"])(
+    "finishes a rejected portal selection immediately: %s",
+    async (state) => {
+      const { internals, noobs } = setup();
+      noobs.GetSourcePos.mockReturnValue({ x: 0, y: 0, width: 0, height: 0 });
+      Object.assign(noobs, { GetSourceCaptureState: vi.fn(() => state) });
+      internals.configureCaptureSource();
+      await expect(internals.waitForPortalCapture()).rejects.toThrow(
+        state === "cancelled" ? "cancelled" : "failed",
+      );
+      expect(noobs.DeleteSource).toHaveBeenCalled();
+      expect(noobs.StartBuffer).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["buffer", "run"] as const)(
+    "cancels %s before game/runtime checks and after initialization",
+    async (mode) => {
+      for (const stage of ["game", "runtime", "initialized"] as const) {
+        const { service, internals, noobs } = setup();
+        let finish!: () => void;
+        let pending: unknown;
+        if (stage === "game") {
+          const owner = service as unknown as {
+            ensureActiveGameRunning(): Promise<boolean>;
+          };
+          pending = vi
+            .spyOn(owner, "ensureActiveGameRunning")
+            .mockImplementation(
+              () =>
+                new Promise((resolve) => {
+                  finish = () => resolve(true);
+                }),
+            );
+        } else if (stage === "runtime") {
+          pending = vi
+            .spyOn(internals, "ensureNoobsRuntimeInitialized")
+            .mockImplementation(
+              () =>
+                new Promise((resolve) => {
+                  finish = () => resolve(directory);
+                }),
+            );
+        } else {
+          const owner = service as unknown as { initialize(): Promise<void> };
+          pending = vi.spyOn(owner, "initialize").mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                finish = resolve;
+              }),
+          );
+        }
+        const request =
+          mode === "buffer"
+            ? service.startBuffer()
+            : service.startRunRecording();
+        await vi.waitFor(() => expect(pending).toHaveBeenCalled());
+        if (mode === "buffer") await service.stopBuffer();
+        else await service.stopRunRecording();
+        finish();
+        await request;
+        expect(noobs.StartBuffer).not.toHaveBeenCalled();
+        expect(noobs.StartRecording).not.toHaveBeenCalled();
+        expect(noobs.CreateSource).not.toHaveBeenCalled();
+      }
+    },
+  );
+  it.each(["buffer", "run"] as const)(
+    "cancels a pending %s start after Stop or game exit",
+    async (mode) => {
+      for (const action of ["stop", "game-exit"]) {
+        const { service, internals, noobs } = setup();
+        let finish!: () => void;
+        const selection = vi
+          .spyOn(internals, "waitForPortalCapture")
+          .mockImplementationOnce(
+            () =>
+              new Promise<void>((resolve) => {
+                finish = resolve;
+              }),
+          );
+        const request =
+          mode === "buffer"
+            ? service.startBuffer()
+            : service.startRunRecording();
+        await vi.waitFor(() => expect(selection).toHaveBeenCalled());
+        if (action === "game-exit") await service.setGameRunningState(false);
+        else if (mode === "buffer") await service.stopBuffer();
+        else await service.stopRunRecording();
+        finish();
+        await request;
+        expect(noobs.StartBuffer).not.toHaveBeenCalled();
+        expect(noobs.StartRecording).not.toHaveBeenCalled();
+        expect(service.getStatus()).toMatchObject({
+          recording: false,
+          isStartingRecording: false,
+          error: null,
+        });
+      }
+    },
+  );
+
+  it("does not log each native position lookup while waiting for selection", async () => {
+    vi.useFakeTimers();
+    const { internals, noobs } = setup();
+    noobs.GetSourcePos.mockReturnValueOnce({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    }).mockReturnValueOnce({ x: 0, y: 0, width: 0, height: 0 });
+    internals.configureCaptureSource();
+    Object.assign(noobs, {
+      GetSourceCaptureState: vi
+        .fn()
+        .mockReturnValueOnce("pending")
+        .mockReturnValue("ready"),
+    });
+    const log = vi.spyOn(AppLog, "logInfoSync");
+    const request = internals.waitForPortalCapture();
+    await vi.advanceTimersByTimeAsync(200);
+    await request;
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("discards a saved OBS source only when a fresh selection is requested", async () => {
+    const { service, internals, noobs } = setup();
+    internals.portalTokens.set("linux-profile", "old-token");
+    noobs.GetSourceSettings.mockReturnValue({});
+    await service.startNativePreview(
+      Buffer.from([1]),
+      { x: 0, y: 0, width: 800, height: 450 },
+      true,
+    );
+    expect(noobs.CreateSource).toHaveBeenCalledWith(
+      "Hinekora Capture",
+      "pipewire-screen-capture-source",
+      {},
+    );
+    expect(internals.portalTokens.get("linux-profile")).toBeUndefined();
+    service.stopNativePreview();
+    expect(noobs.DisablePreview).toHaveBeenCalled();
+  });
+
+  it("waits for Linux source selection before starting its recording output", async () => {
+    const { service, internals, noobs } = setup();
+    let release!: () => void;
+    const selection = vi
+      .spyOn(internals, "waitForPortalCapture")
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+    const request = service.startBuffer();
+    await vi.waitFor(() => expect(selection).toHaveBeenCalled());
+    expect(noobs.StartBuffer).not.toHaveBeenCalled();
+    release();
+    await expect(request).resolves.toMatchObject({
+      bufferActive: true,
+      recording: true,
+    });
+    expect(noobs.SetBuffering.mock.invocationCallOrder[0]).toBeLessThan(
+      noobs.SetRecordingCfg.mock.invocationCallOrder[0]!,
+    );
+    expect(noobs.SetRecordingCfg.mock.invocationCallOrder[0]).toBeLessThan(
+      noobs.StartBuffer.mock.invocationCallOrder[0]!,
+    );
+  });
+  function setup() {
+    const profile = createDefaultCaptureProfile(
+      { name: "Linux", game: "poe1" },
+      { id: "linux-profile" },
+    );
+    vi.spyOn(CaptureProfilesService, "getInstance").mockReturnValue({
+      list: () => [profile],
+    } as unknown as CaptureProfilesService);
+    const service = new ManagedRecorderService("linux");
+    const noobs = createNoobsApi();
+    const internals = service as unknown as {
+      noobs: ReturnType<typeof createNoobsApi>;
+      status: ManagedRecorderStatus;
+      ensureNoobsRuntimeInitialized(): Promise<string>;
+      configureCaptureSource(): void;
+      waitForPortalCapture(cancelled?: () => boolean): Promise<void>;
+      captureSourcePortalKey: string | null;
+      captureSourceResolution: { width: number; height: number } | null;
+      portalTokenKey(): string;
+      configureNoobsProcessEnvironment(runtimePath: string): void;
+      isCaptureTargetCompatibleWithGame(
+        target: { kind: "portal" },
+        game: GameId,
+      ): boolean;
+      configureAudioSource(kind: "input" | "output", id: string): void;
+      listAudioDevicesForKind(kind: "input" | "output"): unknown[];
+      portalTokens: {
+        get(key: string): string | undefined;
+        set(key: string, value: unknown): void;
+      };
+    };
+    internals.noobs = noobs;
+    vi.spyOn(internals, "ensureNoobsRuntimeInitialized").mockResolvedValue(
+      directory,
+    );
+    return { service, noobs, internals };
+  }
+
+  it("creates a PipeWire source with its profile restore token and reuses it", () => {
+    const { internals, noobs } = setup();
+    internals.portalTokens.set("linux-profile", "saved-token");
+    internals.configureCaptureSource();
+    internals.configureCaptureSource();
+    expect(noobs.CreateSource).toHaveBeenCalledExactlyOnceWith(
+      "Hinekora Capture",
+      "pipewire-screen-capture-source",
+      { RestoreToken: "saved-token" },
+    );
+    expect(noobs.GetSourceProperties).not.toHaveBeenCalled();
+    expect(noobs.SetSourceSettings).toHaveBeenCalledWith("source-1", {});
+  });
+
+  it("previews the OBS source and persists selection without starting a recording", async () => {
+    const { service, noobs, internals } = setup();
+    noobs.GetSourceSettings.mockReturnValue({ RestoreToken: "new-token" });
+    const handle = Buffer.from([1, 0, 0, 0]);
+    const bounds = { x: 0, y: 0, width: 800, height: 450 };
+    await service.startNativePreview(handle, bounds);
+    await service.startNativePreview(handle, bounds);
+    expect(noobs.InitPreview).toHaveBeenCalledExactlyOnceWith(handle);
+    expect(noobs.ConfigurePreview).toHaveBeenCalledWith(0, 0, 800, 450);
+    expect(noobs.ShowPreview).toHaveBeenCalledWith();
+    expect(noobs.ConfigurePreview.mock.invocationCallOrder[0]).toBeLessThan(
+      noobs.ShowPreview.mock.invocationCallOrder[0]!,
+    );
+    expect(noobs.StartBuffer).not.toHaveBeenCalled();
+    expect(internals.portalTokens.get("linux-profile")).toBe("new-token");
+    service.stopNativePreview();
+    expect(noobs.DisablePreview).toHaveBeenCalled();
+    expect(noobs.DeleteSource).toHaveBeenCalledWith("source-1");
+    await service.startNativePreview(handle, bounds);
+    expect(noobs.InitPreview).toHaveBeenCalledTimes(1);
+    expect(noobs.CreateSource).toHaveBeenLastCalledWith(
+      "Hinekora Capture",
+      "pipewire-screen-capture-source",
+      { RestoreToken: "new-token" },
+    );
+    service.stopNativePreview();
+  });
+
+  it("does not reopen a stopped native preview when its window is resized", async () => {
+    const { service, noobs } = setup();
+    await service.startNativePreview(Buffer.from([1]), {
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 450,
+    });
+    service.stopNativePreview();
+    noobs.ConfigurePreview.mockClear();
+    noobs.ShowPreview.mockClear();
+    service.updateNativePreview({ x: 0, y: 0, width: 960, height: 540 });
+    expect(noobs.ConfigurePreview).not.toHaveBeenCalled();
+    expect(noobs.ShowPreview).not.toHaveBeenCalled();
+  });
+
+  it.each(["recording", "isStartingRecording"] as const)(
+    "does not reset the capture canvas when %s begins during source selection",
+    async (status) => {
+      const { service, internals, noobs } = setup();
+      let finish!: () => void;
+      const selection = vi
+        .spyOn(internals, "waitForPortalCapture")
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              finish = resolve;
+            }),
+        );
+      const request = service.startNativePreview(Buffer.from([1]), {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 450,
+      });
+      await vi.waitFor(() => expect(selection).toHaveBeenCalled());
+      internals.status = { ...internals.status, [status]: true };
+      finish();
+      await expect(request).rejects.toThrow("Stop recording");
+      expect(noobs.InitPreview).not.toHaveBeenCalled();
+      expect(noobs.ResetVideoContext).not.toHaveBeenCalled();
+      expect(noobs.SetSourcePos).not.toHaveBeenCalled();
+      service.stopNativePreview();
+    },
+  );
+
+  it("keeps the selected source when recording takes over from preview", async () => {
+    const { service, internals, noobs } = setup();
+    await service.startNativePreview(Buffer.from([1]), {
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 450,
+    });
+    internals.status = { ...internals.status, isStartingRecording: true };
+    service.stopNativePreview();
+    expect(noobs.DeleteSource).not.toHaveBeenCalled();
+    await expect(
+      service.startNativePreview(Buffer.from([1]), {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+      }),
+    ).rejects.toThrow("Stop recording");
+  });
+
+  it("does not prompt for capture if preview was cancelled while loading OBS", async () => {
+    const { service, internals, noobs } = setup();
+    let release!: () => void;
+    vi.spyOn(internals, "ensureNoobsRuntimeInitialized").mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          release = () => resolve(directory);
+        }),
+    );
+    const request = service.startNativePreview(Buffer.from([1]), {
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+    });
+    service.stopNativePreview();
+    release();
+    await expect(request).rejects.toThrow("Capture selection was cancelled");
+    expect(noobs.CreateSource).not.toHaveBeenCalled();
+  });
+
+  it("waits for the portal before accepting capture dimensions", async () => {
+    vi.useFakeTimers();
+    const { internals, noobs } = setup();
+    noobs.GetSourcePos.mockReturnValueOnce({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    }).mockReturnValueOnce({ x: 0, y: 0, width: 0, height: 0 });
+    internals.configureCaptureSource();
+    const request = internals.waitForPortalCapture();
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(request).resolves.toBeUndefined();
+  });
+
+  it("handles cancellation and permission timeouts without starting recording", async () => {
+    vi.useFakeTimers();
+    const { internals, noobs } = setup();
+    await expect(internals.waitForPortalCapture()).rejects.toThrow("cancelled");
+    noobs.GetSourcePos.mockReturnValue({ x: 0, y: 0, width: 0, height: 0 });
+    internals.configureCaptureSource();
+    await expect(internals.waitForPortalCapture(() => true)).rejects.toThrow(
+      "cancelled",
+    );
+    const check = expect(internals.waitForPortalCapture()).rejects.toThrow(
+      "timed out",
+    );
+    await vi.advanceTimersByTimeAsync(120_000);
+    await check;
+    expect(noobs.StartBuffer).not.toHaveBeenCalled();
+    expect(noobs.DeleteSource).toHaveBeenCalledWith("source-1");
+    internals.configureCaptureSource();
+    expect(noobs.CreateSource).toHaveBeenCalledTimes(2);
+  });
+
+  it("still permits capture if restore-token persistence is unavailable", async () => {
+    const { service, internals } = setup();
+    vi.spyOn(internals.portalTokens, "set").mockImplementation(() => {
+      throw new Error("read-only storage");
+    });
+    await expect(
+      service.startNativePreview(Buffer.from([1]), {
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+      }),
+    ).resolves.toBeUndefined();
+    service.stopNativePreview();
+  });
+
+  it("rejects unsupported runtimes and missing preview APIs", async () => {
+    const bounds = { x: 0, y: 0, width: 10, height: 10 };
+    const windows = createService();
+    await expect(
+      windows.startNativePreview(Buffer.from([1]), bounds),
+    ).rejects.toThrow("only available on Linux");
+    windows.updateNativePreview(bounds);
+    windows.stopNativePreview();
+    expect(new ManagedRecorderService("darwin").getStatus()).toMatchObject({
+      available: false,
+      error: "Recording is not supported on this platform yet",
+    });
+    for (const api of [
+      "InitPreview",
+      "ConfigurePreview",
+      "ShowPreview",
+      "DisablePreview",
+    ] as const) {
+      const { service, noobs } = setup();
+      Reflect.deleteProperty(noobs, api);
+      await expect(
+        service.startNativePreview(Buffer.from([1]), bounds),
+      ).rejects.toThrow("does not support native preview");
+      service.stopNativePreview();
+    }
+  });
+
+  it("cancels a preview after portal selection and waits without a saved profile", async () => {
+    const { service, internals, noobs } = setup();
+    const bounds = { x: 0, y: 0, width: 10, height: 10 };
+    service.updateNativePreview(bounds);
+    expect(noobs.ShowPreview).not.toHaveBeenCalled();
+    vi.spyOn(internals, "waitForPortalCapture").mockImplementationOnce(
+      async () => {
+        service.stopNativePreview();
+      },
+    );
+    await expect(
+      service.startNativePreview(Buffer.from([1]), bounds),
+    ).rejects.toThrow("cancelled");
+    vi.spyOn(CaptureProfilesService, "getInstance").mockReturnValue({
+      list: () => [],
+    } as unknown as CaptureProfilesService);
+    expect(internals.portalTokenKey()).toBe("poe1");
+    internals.configureCaptureSource();
+    internals.captureSourcePortalKey = null;
+    await expect(internals.waitForPortalCapture()).resolves.toBeUndefined();
+    expect(
+      internals.isCaptureTargetCompatibleWithGame({ kind: "portal" }, "poe1"),
+    ).toBe(true);
+    const windows = createService() as unknown as typeof internals;
+    expect(
+      windows.isCaptureTargetCompatibleWithGame({ kind: "portal" }, "poe1"),
+    ).toBe(false);
+    service.stopNativePreview();
+  });
+
+  it("tolerates preview cleanup before initialization and missing capture dimensions", async () => {
+    const { service, internals, noobs } = setup();
+    const bounds = { x: 0, y: 0, width: 10, height: 10 };
+    vi.spyOn(internals, "waitForPortalCapture").mockImplementation(async () => {
+      internals.captureSourceResolution = null;
+    });
+    await service.startNativePreview(Buffer.from([1]), bounds);
+    expect(noobs.ResetVideoContext).not.toHaveBeenCalled();
+    internals.noobs = null as unknown as typeof noobs;
+    service.updateNativePreview(bounds);
+    service.stopNativePreview();
+  });
+
+  it("prepares Linux paths with POSIX separators and no executable suffix", () => {
+    const { internals } = setup();
+    const original = process.env;
+    const runtime = relative(process.cwd(), join(directory, "runtime"));
+    const bin = join(runtime, "bin", "linux");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "obs-ffmpeg-mux"), "mux");
+    try {
+      process.env = { PATH: "/usr/bin" };
+      internals.configureNoobsProcessEnvironment(runtime);
+      expect(process.env.PATH).toBe(`${bin}:/usr/bin`);
+      expect(process.env.Path).toBeUndefined();
+      expect(process.env.FFMPEG_MUX).toBe(join(bin, "obs-ffmpeg-mux"));
+      internals.configureNoobsProcessEnvironment(runtime);
+      expect(process.env.PATH).toBe(`${bin}:/usr/bin`);
+      process.env = {};
+      internals.configureNoobsProcessEnvironment(runtime);
+      expect(process.env.PATH).toBe(bin);
+      process.env = {};
+      (
+        createService() as unknown as typeof internals
+      ).configureNoobsProcessEnvironment(runtime);
+      expect(process.env.PATH).toBe(join(runtime, "bin"));
+      process.env = { PATH: "C:\\Windows" };
+      (
+        createService() as unknown as typeof internals
+      ).configureNoobsProcessEnvironment(runtime);
+      expect(process.env.PATH).toBe(`${join(runtime, "bin")};C:\\Windows`);
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it.each([
+    ["input", "pulse_input_capture"],
+    ["output", "pulse_output_capture"],
+  ] as const)("uses PulseAudio for %s devices", (kind, sourceType) => {
+    const { internals, noobs } = setup();
+    noobs.GetSourceProperties.mockReturnValue([
+      { name: "device_id", items: [{ name: "Default", value: "default" }] },
+    ]);
+    expect(internals.listAudioDevicesForKind(kind)).toEqual([
+      { id: "default", label: "Default" },
+    ]);
+    internals.configureAudioSource(kind, "default");
+    expect(noobs.CreateSource).toHaveBeenCalledWith(
+      expect.any(String),
+      sourceType,
+    );
+    expect(noobs.SetSourceSettings).toHaveBeenCalledWith("source-1", {
+      device_id: "default",
+    });
   });
 });

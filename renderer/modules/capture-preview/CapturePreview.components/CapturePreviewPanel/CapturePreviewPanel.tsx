@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCapturePreviewSourcePersistence } from "~/renderer/modules/capture-preview/CapturePreview.hooks/useCapturePreviewSourcePersistence/useCapturePreviewSourcePersistence";
 import { useCapturePreviewVideoElement } from "~/renderer/modules/capture-preview/CapturePreview.hooks/useCapturePreviewVideoElement/useCapturePreviewVideoElement";
 import { useDesktopCaptureStream } from "~/renderer/modules/capture-preview/CapturePreview.hooks/useDesktopCaptureStream/useDesktopCaptureStream";
+import { useNativeCapturePreview } from "~/renderer/modules/capture-preview/CapturePreview.hooks/useNativeCapturePreview/useNativeCapturePreview";
 import { isCapturePreviewSourceAvailable } from "~/renderer/modules/capture-preview/CapturePreview.utils/CapturePreview.utils";
 import { useManagedRecorderActive } from "~/renderer/modules/managed-recorder/ManagedRecorder.hooks/useManagedRecorderActive/useManagedRecorderActive";
 import { useCapturePreviewShallow } from "~/renderer/store";
@@ -27,6 +28,7 @@ function CapturePreviewPanel() {
     selectedThumbnailState,
     selectedSourceId,
     sources,
+    requestNewNativeSource,
   } = useCapturePreviewShallow((capturePreview) => ({
     captureError: capturePreview.error,
     getThumbnail: capturePreview.getThumbnail,
@@ -40,6 +42,7 @@ function CapturePreviewPanel() {
         : null,
     selectedSourceId: capturePreview.selectedSourceId,
     sources: capturePreview.sources,
+    requestNewNativeSource: capturePreview.requestNewNativeSource,
   }));
   const hasRequestedInitialRefreshRef = useRef(false);
   const [previewSourceId, setPreviewSourceId] = useState<string | null>(null);
@@ -53,12 +56,20 @@ function CapturePreviewPanel() {
     previewSourceId !== null &&
     previewSourceId === selectedSource?.id &&
     isCapturePreviewSourceAvailable(selectedSource);
+  const isPortalSource = selectedSource?.kind === "portal";
+  const onNativePreviewClosed = useCallback(() => setPreviewSourceId(null), []);
 
   const {
     persistCaptureTarget,
     selectedSourceMatchesProfileTarget,
     selectedSourceProfile,
   } = useCapturePreviewSourcePersistence(selectedSource);
+  const nativePreview = useNativeCapturePreview(
+    isPortalSource && isPreviewSourceReady && !isRecorderActive
+      ? (selectedSourceProfile?.id ?? "portal")
+      : null,
+    onNativePreviewClosed,
+  );
   const {
     stream,
     error: streamError,
@@ -66,7 +77,7 @@ function CapturePreviewPanel() {
     stop: stopPreviewStream,
   } = useDesktopCaptureStream({
     sourceId: previewSourceId,
-    enabled: isPreviewSourceReady && !isRecorderActive,
+    enabled: !isPortalSource && isPreviewSourceReady && !isRecorderActive,
     createVideoConstraints: createDesktopPreviewVideoConstraints,
     recoverSources,
   });
@@ -75,7 +86,11 @@ function CapturePreviewPanel() {
     stopPreviewStream,
     stream,
   });
-  const isPreviewing = stream !== null || isStarting;
+  const isPreviewing =
+    stream !== null ||
+    isStarting ||
+    nativePreview.isActive ||
+    nativePreview.isStarting;
 
   useEffect(() => {
     if (
@@ -189,6 +204,22 @@ function CapturePreviewPanel() {
       </div>
 
       <CapturePreviewViewport isPreviewing={isPreviewing} videoRef={videoRef} />
+      {isPortalSource && (
+        <p className="m-0 text-[0.8125rem] text-primary/70">
+          {nativePreview.isStarting
+            ? "Choose a window or screen in the system dialog."
+            : "Show Preview opens the captured source in a separate window. Linux support is experimental."}
+        </p>
+      )}
+      {isPortalSource && nativePreview.isActive && (
+        <button
+          className="btn btn-outline btn-sm justify-self-start"
+          onClick={requestNewNativeSource}
+          type="button"
+        >
+          Change recording source
+        </button>
+      )}
 
       <CapturePreviewSourceControls
         isPreviewing={isPreviewing}
@@ -200,9 +231,9 @@ function CapturePreviewPanel() {
 
       <CaptureAutoStartSourceWarning />
 
-      {(captureError || previewError || streamError) && (
-        <p className="m-0 text-error text-[0.8125rem]">
-          {previewError ?? streamError ?? captureError}
+      {(captureError || previewError || streamError || nativePreview.error) && (
+        <p role="alert" className="m-0 text-error text-[0.8125rem]">
+          {previewError ?? nativePreview.error ?? streamError ?? captureError}
         </p>
       )}
     </section>

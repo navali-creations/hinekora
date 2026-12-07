@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +43,7 @@ if (result.status !== 0) {
 mkdirSync(packagedHelperDir, { recursive: true });
 try {
   copyFileSync(builtExecutablePath, packagedExecutablePath);
+  if (process.platform !== "win32") chmodSync(packagedExecutablePath, 0o755);
 } catch (error) {
   if (
     error &&

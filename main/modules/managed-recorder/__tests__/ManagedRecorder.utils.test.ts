@@ -125,12 +125,26 @@ describe("ManagedRecorder utils", () => {
 
   it("uses OBS window capture for Path of Exile windows", () => {
     expect(
-      resolveManagedCaptureSourceType({
-        kind: "window",
-        id: "window:1234:0",
-        label: "Path of Exile 2",
-      }),
+      resolveManagedCaptureSourceType(
+        {
+          kind: "window",
+          id: "window:1234:0",
+          label: "Path of Exile 2",
+        },
+        "win32",
+      ),
     ).toBe("window_capture");
+  });
+
+  it("uses the PipeWire portal for Linux windows and displays", () => {
+    for (const kind of ["window", "display", "portal"] as const) {
+      expect(
+        resolveManagedCaptureSourceType(
+          { kind, id: "portal:desktop", label: "Capture" },
+          "linux",
+        ),
+      ).toBe("pipewire-screen-capture-source");
+    }
   });
 
   it("matches normalized PoE1 capture targets to the real OBS window title", () => {
@@ -291,6 +305,75 @@ describe("ManagedRecorder utils", () => {
     expect(resolveManagedVideoEncoder("hardware_h264", ["obs_x264"])).toBe(
       "obs_x264",
     );
+  });
+
+  it.each([
+    ["hardware_h264", "ffmpeg_vaapi_tex", "ffmpeg_vaapi"],
+    ["hardware_h265", "hevc_ffmpeg_vaapi_tex", "hevc_ffmpeg_vaapi"],
+    ["hardware_av1", "av1_ffmpeg_vaapi_tex", "av1_ffmpeg_vaapi"],
+  ] as const)(
+    "uses Linux VAAPI for %s without changing Windows selection",
+    (choice, texture, copy) => {
+      expect(
+        resolveManagedVideoEncoder(
+          choice,
+          [copy, texture, "obs_x264"],
+          "linux",
+        ),
+      ).toBe(texture);
+      expect(
+        resolveManagedVideoEncoder(choice, [copy, "obs_x264"], "linux"),
+      ).toBe(copy);
+      expect(
+        resolveManagedVideoEncoder(
+          choice,
+          [copy, texture, "obs_x264"],
+          "win32",
+        ),
+      ).toBe("obs_x264");
+    },
+  );
+
+  it("preserves existing encoder preferences and Linux fallback behavior", () => {
+    expect(
+      resolveManagedVideoEncoder(
+        "hardware_h264",
+        ["ffmpeg_vaapi_tex", "obs_nvenc_h264_tex"],
+        "linux",
+      ),
+    ).toBe("obs_nvenc_h264_tex");
+    expect(
+      resolveManagedVideoEncoder(
+        "hardware_h265",
+        ["ffmpeg_vaapi_tex", "obs_x264"],
+        "linux",
+      ),
+    ).toBe("ffmpeg_vaapi_tex");
+    expect(
+      resolveManagedVideoEncoder("hardware_av1", ["obs_x264"], "linux"),
+    ).toBe("obs_x264");
+    expect(
+      resolveManagedVideoEncoder(
+        "obs_x264",
+        ["ffmpeg_vaapi_tex", "obs_x264"],
+        "linux",
+      ),
+    ).toBe("obs_x264");
+  });
+
+  it.each([
+    ["ffmpeg_vaapi_tex", 26],
+    ["ffmpeg_vaapi", 26],
+    ["hevc_ffmpeg_vaapi_tex", 26],
+    ["hevc_ffmpeg_vaapi", 26],
+    ["av1_ffmpeg_vaapi_tex", 24],
+    ["av1_ffmpeg_vaapi", 24],
+  ] as const)("passes VAAPI's QP setting to %s", (encoder, qp) => {
+    expect(resolveManagedVideoEncoderSettings(encoder, "high")).toEqual({
+      keyint_sec: 1,
+      rate_control: "CQP",
+      qp,
+    });
   });
 
   it("estimates storage for the selected planning configuration", () => {

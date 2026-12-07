@@ -12,6 +12,8 @@ import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 import type { ForgeConfig } from "@electron-forge/shared-types";
 
+import { createLinuxLauncher } from "./scripts/linux-runtime.mjs";
+
 const logoDir = path.resolve(__dirname, "renderer/assets/logo");
 const windowsIcon = path.join(logoDir, "windows/icon.ico");
 const macosIcon = path.join(logoDir, "macos/icon.icns");
@@ -29,9 +31,10 @@ if (process.platform === "win32") {
 }
 
 const makers: NonNullable<ForgeConfig["makers"]> = [];
+const recordingModule = process.platform === "linux" ? "noobs-linux" : "noobs";
 const packagedNodeModules = [
-  "/node_modules/noobs",
-  "/node_modules/node-addon-api",
+  `/node_modules/${recordingModule}`,
+  ...(process.platform === "linux" ? [] : ["/node_modules/node-addon-api"]),
 ];
 
 function resolvePackagerIcon(): string {
@@ -108,12 +111,41 @@ if (process.platform === "linux") {
       options: {
         categories: ["Game"],
         icon: linuxIcon,
+        license: "AGPL-3.0-only",
+        requires: [
+          "glibc >= 2.38",
+          "pipewire-libs",
+          "pulseaudio-libs",
+          "jansson",
+          "libva",
+          "libvdpau",
+          "pciutils-libs",
+          "xdg-desktop-portal",
+          "xorg-x11-server-Xwayland",
+        ],
       },
     }),
     new MakerDeb({
       options: {
         categories: ["Game"],
         icon: linuxIcon,
+        depends: [
+          "libc6 (>= 2.38)",
+          "libjansson4",
+          "libpulse0",
+          "libpipewire-0.3-0 | libpipewire-0.3-0t64",
+          "libxcb-xinput0",
+          "libxcb-shape0",
+          "libx11-xcb1",
+          "libxv1",
+          "libva2",
+          "libva-drm2",
+          "libva-x11-2",
+          "libvdpau1",
+          "libpci3",
+          "xdg-desktop-portal",
+          "xwayland",
+        ],
       },
     }),
   );
@@ -122,16 +154,28 @@ if (process.platform === "linux") {
 const config: ForgeConfig = {
   packagerConfig: {
     asar: {
-      unpack: "**/node_modules/noobs/dist/**",
+      unpack: `**/node_modules/${recordingModule}/dist/**`,
     },
     extraResource: [
       "./renderer/assets/logo",
       "./CHANGELOG.md",
-      ...(process.platform === "win32" ? [poeProcessHelperResource] : []),
+      ...(["win32", "linux", "darwin"].includes(process.platform)
+        ? [poeProcessHelperResource]
+        : []),
     ],
     icon: resolvePackagerIcon(),
     prune: false,
     executableName: "hinekora",
+    afterComplete: [
+      async ({ buildPath, platform }) => {
+        if (platform !== "linux") return;
+        const executable = path.join(buildPath, "hinekora");
+        await fs.promises.rename(executable, `${executable}-bin`);
+        await fs.promises.writeFile(executable, createLinuxLauncher(), {
+          mode: 0o755,
+        });
+      },
+    ],
     ignore: (file: string) => {
       const normalizedFile = file.replaceAll("\\", "/");
       if (!normalizedFile) {
@@ -150,6 +194,33 @@ const config: ForgeConfig = {
       }
 
       if (normalizedFile.startsWith("/node_modules/")) {
+        const linuxRuntime = "/node_modules/noobs-linux";
+        if (
+          process.platform === "linux" &&
+          normalizedFile.startsWith(`${linuxRuntime}/`) &&
+          ![
+            "index.js",
+            "runtime.js",
+            "package.json",
+            "LICENSE",
+            "LICENSE.md",
+          ].some((name) => normalizedFile === `${linuxRuntime}/${name}`) &&
+          normalizedFile !== `${linuxRuntime}/dist` &&
+          !normalizedFile.startsWith(`${linuxRuntime}/dist/`)
+        )
+          return true;
+        if (
+          process.platform === "linux" &&
+          (normalizedFile.startsWith(
+            "/node_modules/noobs-linux/dist/bin/win64",
+          ) ||
+            normalizedFile.startsWith(
+              "/node_modules/noobs-linux/dist/obs-plugins/win64",
+            ) ||
+            normalizedFile ===
+              "/node_modules/noobs-linux/dist/noobs-win32-x64.node")
+        )
+          return true;
         return !packagedNodeModules.some(
           (modulePath) =>
             normalizedFile === modulePath ||
@@ -167,11 +238,14 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {
     force: true,
+    ...(process.platform === "linux"
+      ? { ignoreModules: ["noobs", "noobs-linux"] }
+      : {}),
   },
   hooks: {
     generateAssets: async () => {
       ensurePackageLocalModule("node-addon-api");
-      if (process.platform === "win32") {
+      if (["win32", "linux", "darwin"].includes(process.platform)) {
         buildPoeProcessHelper();
       }
     },

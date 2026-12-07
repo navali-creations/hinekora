@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useCropEditorSelector } from "~/renderer/store";
+
 interface ApplyAuraLockStateOptions {
   showHandoffHint?: boolean;
 }
@@ -7,7 +9,12 @@ interface ApplyAuraLockStateOptions {
 const lockHandoffHintMs = 3_000;
 
 function useAuraOverlayLockState() {
-  const [auraOverlayLocked, setAuraOverlayLocked] = useState(true);
+  const auraOverlayLocked = useCropEditorSelector(
+    (cropEditor) => cropEditor.auraOverlayLocked,
+  );
+  const setAuraOverlayLocked = useCropEditorSelector(
+    (cropEditor) => cropEditor.setAuraOverlayLocked,
+  );
   const [showLockHandoffHint, setShowLockHandoffHint] = useState(false);
   const lockStateRef = useRef<boolean | null>(null);
   const lockHandoffHintTimeoutRef = useRef<number | null>(null);
@@ -47,7 +54,7 @@ function useAuraOverlayLockState() {
         triggerLockHandoffHint();
       }
     },
-    [clearLockHandoffHint, triggerLockHandoffHint],
+    [clearLockHandoffHint, setAuraOverlayLocked, triggerLockHandoffHint],
   );
 
   const lockAuraOverlay = useCallback(() => {

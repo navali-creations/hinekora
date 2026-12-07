@@ -87,6 +87,9 @@ import {
 } from "./poe-process-fixture";
 
 interface DashboardE2ECalls {
+  nativePreviewRequests: { requestId: string; freshSelection: boolean }[];
+  nativePreviewStops: string[];
+  nativePreviewClosedEvents: string[];
   audioDeviceRequests: Array<ManagedRecorderListAudioDevicesOptions | null>;
   auraLockEvents: boolean[];
   bookmarkDeletes: string[];
@@ -230,6 +233,7 @@ type DashboardE2EElectron = Omit<Window["electron"], "settings"> & {
 const dashboardE2ENow = "2026-06-25T00:00:00.000Z";
 
 interface DashboardE2EOptions {
+  captureSources?: CapturePreviewSource[];
   audioOutputState?: ManagedRecorderAudioOutputState;
   activeGame?: GameId;
   activeGameFocused?: boolean;
@@ -518,7 +522,7 @@ function createDashboardE2EFixture(
     settings,
     settingsUpdateDelayMs: options.settingsUpdateDelayMs ?? 0,
     setupState,
-    sources,
+    sources: options.captureSources ?? sources,
     storageAnalysisAvailability: options.storageAnalysisAvailability ?? "ready",
     storageInfo,
   };
@@ -672,6 +676,7 @@ async function setupDashboardE2E(
       let captureSources = clone(fixture.sources);
       let recordingStorageUsage = clone(fixture.recordingStorageUsage);
       const listeners: {
+        nativePreviewClosed?: (requestId: string) => void;
         auraLock?: (locked: boolean) => void;
         captureMode?: (mode: ManagedRecorderCaptureMode) => void;
         captureProfileChanged?: (profiles: CaptureProfile[]) => void;
@@ -714,6 +719,9 @@ async function setupDashboardE2E(
           : clone(value);
       let clipPreviewFullscreen = false;
       const calls: DashboardE2ECalls = {
+        nativePreviewRequests: [],
+        nativePreviewStops: [],
+        nativePreviewClosedEvents: [],
         audioDeviceRequests: [],
         auraLockEvents: [],
         bookmarkDeletes: [],
@@ -1250,6 +1258,24 @@ async function setupDashboardE2E(
         capturePreview: createBridgeDomain<
           DashboardE2EElectron["capturePreview"]
         >("capturePreview", {
+          startNativePreview: async (requestId, freshSelection = false) => {
+            calls.nativePreviewRequests.push({ requestId, freshSelection });
+            return { ok: true };
+          },
+          stopNativePreview: async (requestId) => {
+            calls.nativePreviewStops.push(requestId);
+            window.setTimeout(() => {
+              calls.nativePreviewClosedEvents.push(requestId);
+              listeners.nativePreviewClosed?.(requestId);
+            }, 0);
+          },
+          onNativePreviewClosed: (callback) => {
+            listeners.nativePreviewClosed = callback;
+            return () => {
+              if (listeners.nativePreviewClosed === callback)
+                delete listeners.nativePreviewClosed;
+            };
+          },
           getSourceThumbnail: async (sourceId: string) => {
             calls.sourceThumbnailRequests.push(sourceId);
 
@@ -1420,6 +1446,9 @@ async function setupDashboardE2E(
         managedRecorder: createBridgeDomain<
           DashboardE2EElectron["managedRecorder"]
         >("managedRecorder", {
+          supportsOverlayCaptureExclusion: !fixture.sources.some(
+            (source) => source.kind === "portal",
+          ),
           getAudioOutputState: async () => audioOutputState,
           getCaptureMode: async () => captureMode,
           getRecordingStorageEstimates: async ({ configurations }) => {

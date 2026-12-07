@@ -64,6 +64,7 @@ class AuraManagerOverlaysService {
     private readonly getContentProtectionEnabled = () => false,
     private readonly onEditingActiveChange = (_active: boolean) => {},
     ignorePoeFocus = () => false,
+    private readonly platform: NodeJS.Platform = process.platform,
   ) {
     this.coordinator.register(this, { ignorePoeFocus });
   }
@@ -277,7 +278,10 @@ class AuraManagerOverlaysService {
       skipTaskbar: true,
       focusable: false,
       show: false,
-      webPreferences: createOverlayWebPreferences(WindowName.AuraOverlay),
+      webPreferences: {
+        ...createOverlayWebPreferences(WindowName.AuraOverlay),
+        ...(this.platform === "linux" ? { backgroundThrottling: false } : {}),
+      },
     });
 
     const auraWebContents = window.webContents;

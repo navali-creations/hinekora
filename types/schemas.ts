@@ -43,7 +43,7 @@ export const AppSetupStepSchema = z.union([
 export type AppSetupStep = z.infer<typeof AppSetupStepSchema>;
 
 export const CaptureTargetSchema = z.object({
-  kind: z.enum(["display", "window"]),
+  kind: z.enum(["display", "window", "portal"]),
   id: z.string().min(1).max(512),
   label: z.string().min(1).max(512),
   game: GameIdSchema.nullable().optional(),
@@ -55,7 +55,7 @@ export type CaptureTarget = z.infer<typeof CaptureTargetSchema>;
 export const CapturePreviewSourceSchema = z.object({
   id: z.string().min(1).max(512),
   name: z.string().min(1).max(512),
-  kind: z.enum(["screen", "window"]),
+  kind: z.enum(["screen", "window", "portal"]),
   game: GameIdSchema.nullable().optional(),
   available: z.boolean().optional(),
   displayId: z.string().max(128).nullable(),

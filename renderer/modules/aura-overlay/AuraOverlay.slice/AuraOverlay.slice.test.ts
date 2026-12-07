@@ -31,6 +31,25 @@ function createProfile(x = 10): Profile {
 }
 
 describe("AuraOverlay slice", () => {
+  it("owns system capture status and explicit source-selection requests", () => {
+    const store = createBoundStoreForTests((set, get, api) =>
+      createAuraOverlaySlice(set, get, api),
+    );
+    expect(store.getState().auraOverlay.captureState).toBeNull();
+    expect(store.getState().auraOverlay.captureRequestVersion).toBe(0);
+    store.getState().auraOverlay.setCaptureState({
+      isActive: false,
+      isStarting: false,
+      error: "Selection cancelled",
+    });
+    expect(store.getState().auraOverlay.captureState?.error).toBe(
+      "Selection cancelled",
+    );
+    store.getState().auraOverlay.requestCaptureSource();
+    expect(store.getState().auraOverlay.captureRequestVersion).toBe(1);
+    store.getState().auraOverlay.setCaptureState(null);
+    expect(store.getState().auraOverlay.captureState).toBeNull();
+  });
   it("tracks pending add-aura requests and the active selection shape", () => {
     const store = createBoundStoreForTests((set, get, api) =>
       createAuraOverlaySlice(set, get, api),

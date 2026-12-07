@@ -13,11 +13,16 @@ import {
 
 import { WindowName } from "../../main-window/MainWindow.types";
 import { CapturePreviewChannel } from "../CapturePreview.channels";
+import {
+  CapturePreviewDisplayMediaAuthorizer,
+  registerCapturePreviewDisplayMediaHandler,
+} from "../CapturePreview.display-media";
 import { CapturePreviewService } from "../CapturePreview.service";
 
 const electronMocks = vi.hoisted(() => ({
   appIsReady: true,
   appWhenReady: vi.fn(),
+  getSwitchValue: vi.fn(),
   getAllDisplays: vi.fn(),
   getPrimaryDisplay: vi.fn(),
   getSources: vi.fn(),
@@ -36,6 +41,7 @@ const settingsStoreMocks = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: {
+    commandLine: { getSwitchValue: electronMocks.getSwitchValue },
     isReady: () => electronMocks.appIsReady,
     whenReady: electronMocks.appWhenReady,
   },
@@ -117,6 +123,11 @@ function createCapturePreviewSnapshotFromState(
 }
 
 beforeEach(() => {
+  vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+  vi.stubEnv("WAYLAND_DISPLAY", "wayland-test");
+  electronMocks.getSwitchValue.mockImplementation((name: string) =>
+    name === "enable-features" ? "WebRTCPipeWireCapturer" : "",
+  );
   clearIpcWindowRolesForTests();
   electronMocks.appIsReady = true;
   electronMocks.appWhenReady.mockResolvedValue(undefined);
@@ -142,6 +153,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   clearIpcWindowRolesForTests();
   electronMocks.appWhenReady.mockReset();
   electronMocks.getAllDisplays.mockReset();
@@ -155,6 +167,165 @@ afterEach(() => {
 });
 
 describe("CapturePreviewService", () => {
+  it.each([
+    "x11",
+    "missing-wayland",
+    "disabled-pipewire",
+    "unconfigured-pipewire",
+  ])("rejects %s before enumerating even one screen", async (environment) => {
+    const { handlers } = mockIpcMainHandlers();
+    const service = new CapturePreviewService("linux");
+    await service.listSources();
+    if (environment === "x11") vi.stubEnv("XDG_SESSION_TYPE", "x11");
+    if (environment === "missing-wayland") vi.stubEnv("WAYLAND_DISPLAY", "");
+    if (environment === "disabled-pipewire")
+      electronMocks.getSwitchValue.mockReturnValue("WebRTCPipeWireCapturer");
+    if (environment === "unconfigured-pipewire")
+      electronMocks.getSwitchValue.mockReturnValue("");
+    electronMocks.getSources.mockResolvedValue([
+      createSource({ id: "screen:400:0", name: "Entire screen" }),
+    ]);
+    handlers.get(CapturePreviewChannel.PrepareDisplayMediaSource)?.(
+      { processId: 7, frameId: 11, senderFrame: null },
+      "portal:desktop",
+    );
+    const callback = vi.fn();
+    electronMocks.setDisplayMediaRequestHandler.mock.calls[0]?.[0](
+      {
+        frame: { processId: 7, routingId: 11, detached: false },
+        videoRequested: true,
+      },
+      callback,
+    );
+    await vi.waitFor(() => expect(callback).toHaveBeenCalledWith({}));
+    expect(electronMocks.getSources).not.toHaveBeenCalled();
+  });
+  it("denies system-picker capture when the platform has no picker adapter", () => {
+    const authorizer = new CapturePreviewDisplayMediaAuthorizer();
+    authorizer.replaceAvailableSources([
+      { id: "portal:desktop", name: "System picker" },
+    ]);
+    registerCapturePreviewDisplayMediaHandler(authorizer);
+    authorizer.prepare(7, 11, "portal:desktop");
+    const callback = vi.fn();
+    electronMocks.setDisplayMediaRequestHandler.mock.calls[0]?.[0](
+      { frame: { processId: 7, routingId: 11 }, videoRequested: true },
+      callback,
+    );
+    expect(callback).toHaveBeenCalledWith({});
+    expect(electronMocks.getSources).not.toHaveBeenCalled();
+  });
+
+  it("opens the Linux system picker only for an authorized frame and grants its chosen source once", async () => {
+    const { handlers } = mockIpcMainHandlers();
+    const service = new CapturePreviewService("linux");
+    await service.listSources();
+    const selected = createSource({
+      id: "window:chosen:1",
+      name: "Chosen game",
+    });
+    electronMocks.getSources.mockResolvedValue([selected]);
+    const handler =
+      electronMocks.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+    const request = {
+      frame: { processId: 7, routingId: 11, detached: false },
+      videoRequested: true,
+    };
+    const denied = vi.fn();
+    handler(request, denied);
+    expect(denied).toHaveBeenCalledWith({});
+    expect(electronMocks.getSources).not.toHaveBeenCalled();
+    expect(
+      handlers.get(CapturePreviewChannel.PrepareDisplayMediaSource)?.(
+        { processId: 7, frameId: 11, senderFrame: null },
+        "portal:desktop",
+      ),
+    ).toBe(true);
+    const allowed = vi.fn();
+    handler(request, allowed);
+    await vi.waitFor(() =>
+      expect(allowed).toHaveBeenCalledWith({
+        video: { id: selected.id, name: selected.name },
+      }),
+    );
+    expect(electronMocks.getSources).toHaveBeenCalledExactlyOnceWith({
+      types: ["screen", "window"],
+      thumbnailSize: { width: 0, height: 0 },
+    });
+    handler(request, denied);
+    expect(electronMocks.getSources).toHaveBeenCalledOnce();
+  });
+
+  it.each(["cancelled", "empty", "unselected-list"])(
+    "denies a Linux capture after %s without granting an arbitrary screen",
+    async (result) => {
+      const { handlers } = mockIpcMainHandlers();
+      const service = new CapturePreviewService("linux");
+      await service.listSources();
+      if (result === "cancelled")
+        electronMocks.getSources.mockRejectedValue(new Error("cancelled"));
+      else
+        electronMocks.getSources.mockResolvedValue(
+          result === "empty"
+            ? []
+            : [
+                createSource({ id: "screen:1", name: "One" }),
+                createSource({ id: "screen:2", name: "Two" }),
+              ],
+        );
+      handlers.get(CapturePreviewChannel.PrepareDisplayMediaSource)?.(
+        { processId: 7, frameId: 11, senderFrame: null },
+        "portal:desktop",
+      );
+      const callback = vi.fn();
+      electronMocks.setDisplayMediaRequestHandler.mock.calls[0]?.[0](
+        {
+          frame: { processId: 7, routingId: 11, detached: false },
+          videoRequested: true,
+        },
+        callback,
+      );
+      await vi.waitFor(() => expect(callback).toHaveBeenCalledWith({}));
+    },
+  );
+
+  it("does not grant a Linux selection to a detached frame or open overlapping pickers", async () => {
+    const { handlers } = mockIpcMainHandlers();
+    const service = new CapturePreviewService("linux");
+    await service.listSources();
+    let finish!: (sources: Electron.DesktopCapturerSource[]) => void;
+    electronMocks.getSources.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const handler =
+      electronMocks.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+    const frame = { processId: 7, routingId: 11, detached: false };
+    const prepare = () =>
+      handlers.get(CapturePreviewChannel.PrepareDisplayMediaSource)?.(
+        { processId: 7, frameId: 11, senderFrame: null },
+        "portal:desktop",
+      );
+    const first = vi.fn();
+    const second = vi.fn();
+    prepare();
+    handler({ frame, videoRequested: true }, first);
+    prepare();
+    handler({ frame, videoRequested: true }, second);
+    expect(second).toHaveBeenCalledWith({});
+    expect(electronMocks.getSources).toHaveBeenCalledOnce();
+    frame.detached = true;
+    finish([createSource({ id: "window:1", name: "Game" })]);
+    await vi.waitFor(() => expect(first).toHaveBeenCalledWith({}));
+    prepare();
+    const detached = vi.fn();
+    handler({ frame, videoRequested: true }, detached);
+    await vi.waitFor(() => expect(detached).toHaveBeenCalledWith({}));
+    expect(electronMocks.getSources).toHaveBeenCalledOnce();
+  });
+
   it("defers display-media registration until Electron is ready", async () => {
     let resolveReady!: () => void;
     electronMocks.appIsReady = false;
@@ -164,7 +335,7 @@ describe("CapturePreviewService", () => {
       }),
     );
 
-    new CapturePreviewService();
+    new CapturePreviewService("win32");
 
     expect(electronMocks.setDisplayMediaRequestHandler).not.toHaveBeenCalled();
     resolveReady();
@@ -231,7 +402,7 @@ describe("CapturePreviewService", () => {
         thumbnailDataUrl: null,
       }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([
       {
@@ -265,7 +436,7 @@ describe("CapturePreviewService", () => {
         displayId: "99",
       }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([
       expect.objectContaining({
@@ -287,7 +458,7 @@ describe("CapturePreviewService", () => {
         displayId: "1",
       }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([
       expect.objectContaining({
@@ -310,7 +481,7 @@ describe("CapturePreviewService", () => {
         name: "Path   of   Exile 2:POEWindowClass:PathOfExileSteam.exe",
       }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([
       expect.objectContaining({
@@ -348,7 +519,7 @@ describe("CapturePreviewService", () => {
         createSource({ id: "window:process:2", name: processName }),
         createSource({ id: "window:poe-short:3", name: "PoE" }),
       ]);
-      const service = new CapturePreviewService();
+      const service = new CapturePreviewService("win32");
 
       await expect(service.listSources()).resolves.toEqual([
         {
@@ -373,7 +544,7 @@ describe("CapturePreviewService", () => {
     electronMocks.getSources.mockResolvedValue([
       createSource({ id: "window:process:1", name: "PathOfExileSteam.exe" }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([]);
   });
@@ -388,7 +559,7 @@ describe("CapturePreviewService", () => {
       createSource({ id: "window:poe-short:2", name: "PoE 2" }),
       createSource({ id: "window:other-process:3", name: "OtherGame.exe" }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([]);
   });
@@ -405,7 +576,7 @@ describe("CapturePreviewService", () => {
         name: "[PathOfExileSteam.exe]: Path of Exile 2",
       }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([
       expect.objectContaining({
@@ -424,7 +595,7 @@ describe("CapturePreviewService", () => {
       .mockResolvedValueOnce([
         createSource({ id: "screen:2:0", name: "Entire Screen" }),
       ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources()).resolves.toEqual([
       expect.objectContaining({ id: "screen:1:0" }),
@@ -450,7 +621,7 @@ describe("CapturePreviewService", () => {
     let now = 1_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
     electronMocks.getAllDisplays.mockReturnValue([]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
     const internals = service as unknown as {
       sourceThumbnailCache: Map<string, unknown>;
     };
@@ -504,7 +675,7 @@ describe("CapturePreviewService", () => {
           resolveSources = resolve;
         }),
     );
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     const first = service.getSourceThumbnail("screen:1:0");
     const second = service.getSourceThumbnail("screen:1:0");
@@ -538,7 +709,7 @@ describe("CapturePreviewService", () => {
           thumbnailDataUrl: null,
         }),
       ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.getSourceThumbnail("screen:missing:0")).resolves.toBe(
       null,
@@ -561,7 +732,7 @@ describe("CapturePreviewService", () => {
       .mockResolvedValueOnce([
         createSource({ id: "screen:2:0", name: "Entire Screen" }),
       ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
     const internals = service as unknown as {
       sourceThumbnailCache: Map<string, unknown>;
     };
@@ -590,7 +761,7 @@ describe("CapturePreviewService", () => {
       .mockResolvedValueOnce([
         createSource({ id: "screen:2:0", name: "Entire Screen" }),
       ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     const first = service.listSources();
     const second = service.listSources({ forceRefresh: true });
@@ -615,7 +786,7 @@ describe("CapturePreviewService", () => {
         resolveSources = resolve;
       }),
     );
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     const first = service.listSources({ forceRefresh: true });
     const second = service.listSources({ forceRefresh: true });
@@ -637,7 +808,7 @@ describe("CapturePreviewService", () => {
     electronMocks.getSources.mockResolvedValue([
       createSource({ id: "screen:1:0", name: "Entire Screen" }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(service.listSources({ forceRefresh: true })).resolves.toEqual([
       expect.objectContaining({ id: "screen:1:0" }),
@@ -665,7 +836,7 @@ describe("CapturePreviewService", () => {
     });
     electronMocks.getAllDisplays.mockReturnValue([]);
     electronMocks.getSources.mockResolvedValue([firstSource, secondSource]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
     await service.listSources();
     const displayMediaHandler = electronMocks.setDisplayMediaRequestHandler.mock
       .calls[0]?.[0] as (
@@ -728,7 +899,7 @@ describe("CapturePreviewService", () => {
     });
     electronMocks.getAllDisplays.mockReturnValue([]);
     electronMocks.getSources.mockResolvedValue([availableSource]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
     await service.listSources();
     const displayMediaHandler = electronMocks.setDisplayMediaRequestHandler.mock
       .calls[0]?.[0] as (
@@ -803,7 +974,7 @@ describe("CapturePreviewService", () => {
     electronMocks.getSources.mockRejectedValue(
       new Error("capture unavailable"),
     );
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
     await expect(service.listSources()).rejects.toThrow("capture unavailable");
     const displayMediaHandler = electronMocks.setDisplayMediaRequestHandler.mock
       .calls[0]?.[0] as (
@@ -837,7 +1008,7 @@ describe("CapturePreviewService", () => {
     electronMocks.getSources
       .mockResolvedValueOnce([availableSource])
       .mockResolvedValueOnce([]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
     await service.listSources();
     const displayMediaHandler = electronMocks.setDisplayMediaRequestHandler.mock
       .calls[0]?.[0] as (
@@ -869,7 +1040,7 @@ describe("CapturePreviewService", () => {
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { handlers } = mockIpcMainHandlers();
-    new CapturePreviewService();
+    new CapturePreviewService("win32");
     const reportFailure = handlers.get(CapturePreviewChannel.ReportFailure);
 
     reportFailure?.({}, "window:poe:1", "Capture source closed");
@@ -884,7 +1055,7 @@ describe("CapturePreviewService", () => {
   it("accepts capture failure reports only from the aura overlay", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { handlers } = mockIpcMainHandlers();
-    new CapturePreviewService();
+    new CapturePreviewService("win32");
     const reportFailure = handlers.get(CapturePreviewChannel.ReportFailure);
     const mainSender = { id: 1 };
     const auraSender = { id: 2 };
@@ -921,7 +1092,7 @@ describe("CapturePreviewService", () => {
         thumbnailDataUrl: "data:image/png;base64,poe",
       }),
     ]);
-    const service = new CapturePreviewService();
+    const service = new CapturePreviewService("win32");
 
     await expect(
       handlers.get(CapturePreviewChannel.ListSources)?.({}),
@@ -982,6 +1153,6 @@ describe("CapturePreviewService", () => {
       ),
     ).toEqual({ error: "error is too short", ok: false });
     expect(service).toBeInstanceOf(CapturePreviewService);
-    expect(handle).toHaveBeenCalledTimes(4);
+    expect(handle).toHaveBeenCalledTimes(6);
   });
 });

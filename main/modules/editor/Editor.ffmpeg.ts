@@ -15,6 +15,10 @@ import {
 } from "~/main/utils/app-log";
 import { isAsarVirtualPath } from "~/main/utils/asar-path";
 import { safeErrorMessage } from "~/main/utils/ipc-validation";
+import {
+  getNoobsExecutablePath,
+  getNoobsPackageName,
+} from "~/main/utils/noobs-runtime";
 import { isWindowsOS } from "~/main/utils/platform";
 
 import type { EditorExportResolution } from "./Editor.dto";
@@ -146,7 +150,7 @@ async function renderEditorExportWithFfmpegQueued(
               ]
             : [],
         ),
-        "-filter_complex_script",
+        isWindowsOS() ? "-filter_complex_script" : "-/filter_complex",
         filterScriptPath,
         "-map",
         "[outv]",
@@ -164,6 +168,14 @@ async function renderEditorExportWithFfmpegQueued(
         "aac",
         "-b:a",
         "160k",
+        ...(isWindowsOS()
+          ? []
+          : [
+              "-t",
+              formatFfmpegSeconds(
+                calculateEditorExportDuration(input.segments),
+              ),
+            ]),
         "-movflags",
         "+faststart",
         input.outputPath,
@@ -627,49 +639,56 @@ function resolveAbortReason(signal: AbortSignal): Error {
 function resolveNoobsBinaryPath(
   binaryName: "ffmpeg" | "ffprobe",
 ): string | null {
-  /* v8 ignore start -- Binary lookup branches depend on OS packaging paths and process.platform. */
   const executableName = isWindowsOS() ? `${binaryName}.exe` : binaryName;
   const configured = process.env.HINEKORA_FFMPEG_PATH?.trim();
   const configuredPath = configured ? resolve(configured) : null;
+  const configuredBinary = configuredPath
+    ? binaryName === "ffmpeg"
+      ? configuredPath
+      : resolve(dirname(configuredPath), executableName)
+    : null;
+  if (
+    configuredBinary &&
+    !isAsarVirtualPath(configuredBinary) &&
+    existsSync(configuredBinary)
+  ) {
+    return configuredBinary;
+  }
+  if (process.platform !== "win32" && process.platform !== "linux") return null;
+
+  /* v8 ignore start -- Bundled lookup branches depend on OS packaging paths. */
+  const packageName = getNoobsPackageName();
   const resourcesPath =
     typeof process.resourcesPath === "string" ? process.resourcesPath : null;
   const packagedCandidates = [
     resourcesPath
-      ? resolve(
-          resourcesPath,
-          "app.asar.unpacked",
-          "node_modules",
-          "noobs",
-          "dist",
-          "bin",
-          executableName,
+      ? getNoobsExecutablePath(
+          resolve(
+            resourcesPath,
+            "app.asar.unpacked",
+            "node_modules",
+            packageName,
+            "dist",
+          ),
+          binaryName,
         )
       : null,
     resourcesPath
-      ? resolve(
-          resourcesPath,
-          "node_modules",
-          "noobs",
-          "dist",
-          "bin",
-          executableName,
+      ? getNoobsExecutablePath(
+          resolve(resourcesPath, "node_modules", packageName, "dist"),
+          binaryName,
         )
       : null,
   ];
   const candidates = [
-    configuredPath && binaryName === "ffmpeg" ? configuredPath : null,
-    configuredPath && binaryName === "ffprobe"
-      ? resolve(dirname(configuredPath), executableName)
-      : null,
     ...packagedCandidates,
-    resolve(currentDir, "../../node_modules/noobs/dist/bin", executableName),
-    resolve(
-      process.cwd(),
-      "node_modules",
-      "noobs",
-      "dist",
-      "bin",
-      executableName,
+    getNoobsExecutablePath(
+      resolve(currentDir, "../../node_modules", packageName, "dist"),
+      binaryName,
+    ),
+    getNoobsExecutablePath(
+      resolve(process.cwd(), "node_modules", packageName, "dist"),
+      binaryName,
     ),
   ].filter(
     (candidate): candidate is string =>

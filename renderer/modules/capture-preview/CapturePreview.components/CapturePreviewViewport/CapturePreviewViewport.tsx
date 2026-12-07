@@ -30,21 +30,27 @@ function CapturePreviewViewport({
     [selectedSourceId, sources],
   );
   const previewStatusLabel =
-    selectedSource && !isCapturePreviewSourceAvailable(selectedSource)
-      ? "Source unavailable"
-      : selectedSource
-        ? "Preview stopped"
-        : "No capture source";
+    selectedSource?.kind === "portal"
+      ? isPreviewing
+        ? "Preview is in a separate window"
+        : "Choose a window or screen with Show Preview"
+      : selectedSource && !isCapturePreviewSourceAvailable(selectedSource)
+        ? "Source unavailable"
+        : selectedSource
+          ? "Preview stopped"
+          : "No capture source";
 
   return (
     <div className="relative grid min-h-[252px] min-w-[18px] place-items-center overflow-hidden rounded-lg border border-base-content/10 bg-black">
-      <video
-        aria-label="Capture preview"
-        className="absolute inset-0 h-full w-full object-contain"
-        muted
-        playsInline
-        ref={videoRef}
-      />
+      {selectedSource?.kind !== "portal" && (
+        <video
+          aria-label="Capture preview"
+          className="absolute inset-0 h-full w-full object-contain"
+          muted
+          playsInline
+          ref={videoRef}
+        />
+      )}
       {!isPreviewing && selectedThumbnailDataUrl && (
         <img
           alt=""
@@ -52,7 +58,7 @@ function CapturePreviewViewport({
           src={selectedThumbnailDataUrl}
         />
       )}
-      {!isPreviewing && (
+      {(!isPreviewing || selectedSource?.kind === "portal") && (
         <div className="relative z-[1] inline-flex items-center gap-2 rounded-md border border-primary/30 bg-secondary/70 px-3 py-2 text-primary">
           <Eye size={22} />
           <span>{previewStatusLabel}</span>

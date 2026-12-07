@@ -9,6 +9,10 @@
 
 // `mod platform;` is Rust's module import system.
 // TS mental model: load `./platform/mod.rs`.
+#[cfg(any(target_os = "linux", test))]
+mod linux_process;
+#[cfg(any(target_os = "macos", test))]
+mod macos_process;
 mod platform;
 // TS mental model: load `./poe_process.rs`.
 mod poe_process;

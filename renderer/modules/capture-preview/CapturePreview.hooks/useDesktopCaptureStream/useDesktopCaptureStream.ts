@@ -9,6 +9,8 @@ interface UseDesktopCaptureStreamInput {
   enabled: boolean;
   createVideoConstraints: () => MediaTrackConstraints;
   recoverSources: () => Promise<void>;
+  autoReconnect?: boolean;
+  requestKey?: string;
 }
 
 interface UseDesktopCaptureStreamResult {
@@ -25,7 +27,9 @@ function stopMediaStream(stream: MediaStream | null): void {
 }
 
 function getCaptureErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Capture preview failed";
+  return error instanceof Error || error instanceof DOMException
+    ? error.message
+    : "Capture preview failed";
 }
 
 export function useDesktopCaptureStream({
@@ -33,6 +37,8 @@ export function useDesktopCaptureStream({
   enabled,
   createVideoConstraints,
   recoverSources,
+  autoReconnect = true,
+  requestKey = "",
 }: UseDesktopCaptureStreamInput): UseDesktopCaptureStreamResult {
   const streamRef = useRef<MediaStream | null>(null);
   const streamGenerationRef = useRef(0);
@@ -80,6 +86,11 @@ export function useDesktopCaptureStream({
       stopMediaStream(streamRef.current);
       streamRef.current = null;
       setStream(null);
+      if (!autoReconnect) {
+        setError(message);
+        setIsStarting(false);
+        return;
+      }
       const delay = RECONNECT_DELAYS_MS[reconnectAttemptRef.current];
       if (delay === undefined) {
         setError(message);
@@ -103,7 +114,7 @@ export function useDesktopCaptureStream({
           });
       }, delay);
     },
-    [clearStableStreamTimer, enabled, recoverSources, sourceId],
+    [autoReconnect, clearStableStreamTimer, enabled, recoverSources, sourceId],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: restartToken intentionally starts a fresh capture attempt.
@@ -111,7 +122,7 @@ export function useDesktopCaptureStream({
     let activeStream: MediaStream | null = null;
     let disposed = false;
     let muteTimer: number | null = null;
-    const captureSourceKey = `${enabled}:${sourceId ?? ""}`;
+    const captureSourceKey = `${enabled}:${sourceId ?? ""}:${requestKey}`;
     if (captureSourceKeyRef.current !== captureSourceKey) {
       captureSourceKeyRef.current = captureSourceKey;
       clearReconnectTimer();
@@ -137,6 +148,9 @@ export function useDesktopCaptureStream({
     void window.electron.capturePreview
       .prepareDisplayMediaSource(sourceId)
       .then((sourceAvailable) => {
+        if (disposed || streamGenerationRef.current !== streamGeneration) {
+          return null;
+        }
         if (!sourceAvailable) {
           throw new Error("Capture source unavailable");
         }
@@ -147,6 +161,7 @@ export function useDesktopCaptureStream({
         });
       })
       .then((mediaStream) => {
+        if (!mediaStream) return;
         if (disposed || streamGenerationRef.current !== streamGeneration) {
           stopMediaStream(mediaStream);
           return;
@@ -160,6 +175,9 @@ export function useDesktopCaptureStream({
           requestReconnect("Capture source closed");
         };
         const handleTrackMute = () => {
+          // A portal stream can pause while its source is minimized or locked.
+          // Keep the live track so an unmute resumes without another consent dialog.
+          if (!autoReconnect) return;
           if (muteTimer !== null) {
             window.clearTimeout(muteTimer);
           }
@@ -215,6 +233,7 @@ export function useDesktopCaptureStream({
     createVideoConstraints,
     enabled,
     requestReconnect,
+    requestKey,
     restartToken,
     sourceId,
   ]);
