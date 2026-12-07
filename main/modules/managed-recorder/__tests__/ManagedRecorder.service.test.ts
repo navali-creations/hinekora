@@ -5255,6 +5255,14 @@ describe("ManagedRecorderService", () => {
 });
 
 describe("Linux managed recorder", () => {
+  it("resolves status against its temporary mocked runtime", () => {
+    const { service } = setup();
+    expect(service.getStatus()).toMatchObject({
+      available: true,
+      runtimePath: directory,
+    });
+  });
+
   it("starts full recordings with an available Linux VAAPI encoder and QP settings", async () => {
     const { service, noobs } = setup();
     vi.spyOn(BookmarksService, "getInstance").mockReturnValue({
@@ -5451,6 +5459,7 @@ describe("Linux managed recorder", () => {
     vi.spyOn(CaptureProfilesService, "getInstance").mockReturnValue({
       list: () => [profile],
     } as unknown as CaptureProfilesService);
+    process.env.HINEKORA_NOOBS_PATH = directory;
     const service = new ManagedRecorderService("linux");
     const noobs = createNoobsApi();
     const internals = service as unknown as {
