@@ -142,11 +142,8 @@ jobs:
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
         run: |
-          pnpm dlx @sentry/cli debug-files upload \
-            --org "$SENTRY_ORG" \
-            --project "$SENTRY_PROJECT" \
-            --auth-token "$SENTRY_AUTH_TOKEN" \
-            --wait-for 60 \
+          pnpm dlx @sentry/cli@4.6.0 debug-files upload \
+            --wait=60 \
             node_modules/noobs/dist
 
       - name: Assert telemetry env embedded in bundles
