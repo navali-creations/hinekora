@@ -1,11 +1,13 @@
 import type { ChangeEvent } from "react";
 
+import { AppSetupLinuxInfo } from "~/renderer/modules/app-setup/AppSetup.components/AppSetupLinuxInfo/AppSetupLinuxInfo";
 import { useSettingsShallow } from "~/renderer/store";
 
 import type { AppCloseBehavior } from "~/types";
 import { SettingsToggleRow } from "../SettingsToggleRow/SettingsToggleRow";
 
 function AppSettingsCard() {
+  const isLinux = window.electron?.app?.platform === "linux";
   const { settingsValue, updateSettings } = useSettingsShallow((settings) => ({
     settingsValue: settings.value,
     updateSettings: settings.update,
@@ -43,10 +45,22 @@ function AppSettingsCard() {
             <option value="minimize-to-tray">Minimize to Tray</option>
           </select>
         </label>
+        {isLinux && (
+          <p className="mt-0 text-base-content/60 text-sm">
+            Minimize to Tray requires system tray support in your desktop. Use
+            Exit Application if your desktop does not show a Hinekora tray icon.
+          </p>
+        )}
 
         <SettingsToggleRow
           ariaLabel="Launch on startup"
-          checked={settingsValue?.appLaunchOnStartup ?? false}
+          checked={!isLinux && (settingsValue?.appLaunchOnStartup ?? false)}
+          disabled={isLinux}
+          description={
+            isLinux
+              ? "Add Hinekora in your desktop's startup applications. Hinekora does not manage automatic startup on Linux."
+              : undefined
+          }
           label="Launch on startup"
           onChange={handleLaunchOnStartupChange}
         />
@@ -54,10 +68,16 @@ function AppSettingsCard() {
         <SettingsToggleRow
           ariaLabel="Start minimized"
           checked={settingsValue?.appStartMinimized ?? false}
+          description={
+            isLinux
+              ? "Requires a visible system tray icon so you can reopen Hinekora."
+              : undefined
+          }
           label="Start minimized"
           onChange={handleStartMinimizedChange}
         />
       </div>
+      <AppSetupLinuxInfo />
     </section>
   );
 }

@@ -30,8 +30,11 @@ function EditorMyMediaBeacon(props: PopoverComponentProps) {
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
               <span>
-                Use the folder action to open the current media group in
-                Explorer.
+                Use the folder action to open the current media group in{" "}
+                {window.electron?.app?.platform === "linux"
+                  ? "your file manager"
+                  : "Explorer"}
+                .
               </span>
             </li>
           </ul>

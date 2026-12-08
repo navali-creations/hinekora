@@ -70,4 +70,49 @@ describe("AppSettingsCard", () => {
       appStartMinimized: true,
     });
   });
+
+  it("keeps Linux startup managed by the desktop and preserves minimized launch settings", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "electron");
+    Object.defineProperty(window, "electron", {
+      configurable: true,
+      value: { app: { platform: "linux" } },
+    });
+    storeMocks.settingsValue = {
+      ...createDefaultSettings(),
+      appLaunchOnStartup: true,
+    };
+
+    try {
+      await renderAppSettings();
+      const startup = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Launch on startup"]',
+      );
+      const minimized = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Start minimized"]',
+      );
+      expect(startup?.disabled).toBe(true);
+      expect(startup?.checked).toBe(false);
+      expect(container.textContent).toContain(
+        "your desktop's startup applications",
+      );
+      expect(container.textContent).toContain("Wayland");
+      const description = document.getElementById(
+        startup?.getAttribute("aria-describedby") ?? "",
+      );
+      expect(description?.textContent).toContain(
+        "does not manage automatic startup on Linux",
+      );
+
+      await act(async () => {
+        startup?.click();
+        minimized?.click();
+      });
+      expect(storeMocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+        appStartMinimized: true,
+      });
+    } finally {
+      if (original) Object.defineProperty(window, "electron", original);
+      else Reflect.deleteProperty(window, "electron");
+    }
+  });
 });

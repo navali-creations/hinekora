@@ -1,8 +1,10 @@
+import { LinuxClientLogHelp } from "~/renderer/modules/client-log/ClientLog.components/LinuxClientLogHelp/LinuxClientLogHelp";
 import { useAppSetupShallow } from "~/renderer/store";
 
 import AppSetupClientPathSelector from "../AppSetupClientPathSelector/AppSetupClientPathSelector";
 
 function AppSetupClientPathStep() {
+  const isLinux = window.electron?.app?.platform === "linux";
   const { setupState, selectClientPath } = useAppSetupShallow((appSetup) => ({
     setupState: appSetup.setupState,
     selectClientPath: appSetup.selectClientPath,
@@ -46,38 +48,50 @@ function AppSetupClientPathStep() {
         uses the client log to detect deaths and game focus changes.
       </p>
 
-      <div className="mb-3 space-y-1 rounded-lg border border-base-content/10 bg-base-100 p-2 text-xs">
-        <p className="font-medium text-base-content/70">Typical locations:</p>
-        <p>
-          <span className="text-base-content/40">Steam:</span>{" "}
-          <code className="rounded bg-base-300 px-1 py-0.5 text-base-content/60">
-            C:\Program Files (x86)\Steam\steamapps\common\Path of Exile
-            {hasBoth && <span className="font-medium text-primary"> (2)</span>}
-            {!hasBoth && hasPoe2 && " 2"}\logs\Client.txt
-          </code>
-        </p>
-        <p>
-          <span className="text-base-content/40">Standalone:</span>{" "}
-          <code className="rounded bg-base-300 px-1 py-0.5 text-base-content/60">
-            C:\Program Files (x86)\Grinding Gear Games\Path of Exile
-            {hasBoth && <span className="font-medium text-primary"> (2)</span>}
-            {!hasBoth && hasPoe2 && " 2"}\logs\Client.txt
-          </code>
-        </p>
-        <p>
-          <span className="text-base-content/40">Kakao Games:</span>{" "}
-          <code className="rounded bg-base-300 px-1 py-0.5 text-base-content/60">
-            ...\Path of Exile
-            {hasBoth && <span className="font-medium text-primary"> (2)</span>}
-            {!hasBoth && hasPoe2 && " 2"}\logs\KakaoClient.txt
-          </code>
-        </p>
-        {hasBoth && (
-          <p className="mt-1 italic text-base-content/40">
-            (2) = Path of Exile 2 folder
+      {isLinux ? (
+        <div className="mb-3">
+          <LinuxClientLogHelp />
+        </div>
+      ) : (
+        <div className="mb-3 space-y-1 rounded-lg border border-base-content/10 bg-base-100 p-2 text-xs">
+          <p className="font-medium text-base-content/70">Typical locations:</p>
+          <p>
+            <span className="text-base-content/40">Steam:</span>{" "}
+            <code className="rounded bg-base-300 px-1 py-0.5 text-base-content/60">
+              C:\Program Files (x86)\Steam\steamapps\common\Path of Exile
+              {hasBoth && (
+                <span className="font-medium text-primary"> (2)</span>
+              )}
+              {!hasBoth && hasPoe2 && " 2"}\logs\Client.txt
+            </code>
           </p>
-        )}
-      </div>
+          <p>
+            <span className="text-base-content/40">Standalone:</span>{" "}
+            <code className="rounded bg-base-300 px-1 py-0.5 text-base-content/60">
+              C:\Program Files (x86)\Grinding Gear Games\Path of Exile
+              {hasBoth && (
+                <span className="font-medium text-primary"> (2)</span>
+              )}
+              {!hasBoth && hasPoe2 && " 2"}\logs\Client.txt
+            </code>
+          </p>
+          <p>
+            <span className="text-base-content/40">Kakao Games:</span>{" "}
+            <code className="rounded bg-base-300 px-1 py-0.5 text-base-content/60">
+              ...\Path of Exile
+              {hasBoth && (
+                <span className="font-medium text-primary"> (2)</span>
+              )}
+              {!hasBoth && hasPoe2 && " 2"}\logs\KakaoClient.txt
+            </code>
+          </p>
+          {hasBoth && (
+            <p className="mt-1 italic text-base-content/40">
+              (2) = Path of Exile 2 folder
+            </p>
+          )}
+        </div>
+      )}
 
       {hasPoe1 && (
         <AppSetupClientPathSelector

@@ -4,6 +4,7 @@ import type { MouseEvent } from "react";
 import { useAppSetupShallow } from "~/renderer/store";
 
 import type { GameId } from "~/types";
+import { AppSetupLinuxInfo } from "../AppSetupLinuxInfo/AppSetupLinuxInfo";
 
 const games: Array<{ value: GameId; label: string; description: string }> = [
   {
@@ -114,6 +115,7 @@ function AppSetupGameStep() {
           You will configure a client log for each game.
         </p>
       )}
+      <AppSetupLinuxInfo />
     </div>
   );
 }

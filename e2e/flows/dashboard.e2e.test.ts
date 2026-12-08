@@ -29,6 +29,55 @@ const dashboardScreenSource: CapturePreviewSource = {
   width: 2560,
 };
 
+test("shows Linux settings with desktop startup, source sharing, and usable overlay preferences", async ({
+  page,
+}) => {
+  await setupDashboardE2E(page, {
+    platform: "linux",
+    initialHash: "/#/settings?tab=app",
+    skipDashboardShellChecks: true,
+  });
+  await expect(page.getByLabel("Launch on startup")).toBeDisabled();
+  await expect(page.getByLabel("Launch on startup")).not.toBeChecked();
+  await expect(
+    page.getByText(/your desktop's startup applications/),
+  ).toBeVisible();
+  await page.getByLabel("Start minimized", { exact: true }).click();
+  await expect(
+    page.getByLabel("Start minimized", { exact: true }),
+  ).toBeChecked();
+  const tabs = page.getByRole("tablist", { name: "Settings sections" });
+  await tabs.getByRole("tab", { name: "Game", exact: true }).click();
+  await expect(page.getByText(/Installed Files, then Browse/)).toBeVisible();
+  await tabs.getByRole("tab", { name: "Overlay", exact: true }).click();
+  await expect(page.getByLabel("Include overlays in captures")).toHaveCount(0);
+  await expect(
+    page.getByText(/cannot automatically exclude Hinekora overlays/),
+  ).toBeVisible();
+  await page.getByLabel("Show recording overlay at startup").click();
+  await expect(
+    page.getByLabel("Show recording overlay at startup"),
+  ).not.toBeChecked();
+  await tabs.getByRole("tab", { name: "Keybinds", exact: true }).click();
+  await expect(
+    page.getByText(/Global shortcuts depend on your Linux desktop/),
+  ).toBeVisible();
+  const calls = await getDashboardE2ECalls(page);
+  expect(calls.settingsUpdates).toContainEqual({ appStartMinimized: true });
+  expect(calls.settingsUpdates).toContainEqual({
+    recorderOverlayShowOnStartup: false,
+  });
+  expect(
+    calls.settingsUpdates.some((update) => "appLaunchOnStartup" in update),
+  ).toBe(false);
+  expect(
+    calls.settingsUpdates.some(
+      (update) => "overlayWindowsIncludeInCaptures" in update,
+    ),
+  ).toBe(false);
+  await expectNoUnexpectedDashboardBridgeCalls(page);
+});
+
 interface ProcessVariantCase extends PoeProcessVariant {
   source: CapturePreviewSource;
 }
@@ -90,17 +139,7 @@ test("changes the Linux recording source and cleans up previews when switching g
   page,
 }) => {
   await setupDashboardE2E(page, {
-    captureSources: [
-      {
-        id: "portal:desktop",
-        name: "System window or screen picker",
-        kind: "portal",
-        displayId: null,
-        width: null,
-        height: null,
-        thumbnailDataUrl: null,
-      },
-    ],
+    platform: "linux",
   });
   await page.getByRole("button", { name: "Show Preview", exact: true }).click();
   const change = page.getByRole("button", {

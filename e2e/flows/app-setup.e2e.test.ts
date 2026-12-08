@@ -19,6 +19,52 @@ const invalidClientLogValidation = {
 };
 const validSetupValidation = { errors: [], isValid: true };
 
+test("guides Linux users through sharing requirements and a Proton client log", async ({
+  page,
+}) => {
+  const clientPath =
+    "/home/player/.local/share/Steam/steamapps/common/Path of Exile 2/logs/Client.txt";
+  await setupAppSetupE2E(page, {
+    platform: "linux",
+    selectedGames: ["poe2"],
+    selectedPaths: [clientPath],
+    initialValidation: validSetupValidation,
+    appSetupTransitions: createSetupCompletionTransitions(false),
+  });
+
+  await expect(
+    page.getByRole("complementary", { name: "Experimental Linux support" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Wayland session with PipeWire/)).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText(/Installed Files, then Browse/)).toBeVisible();
+  await expect(page.getByText(/C:\\Program Files/)).toHaveCount(0);
+  await page
+    .getByText("Typical Linux Steam locations", { exact: true })
+    .click();
+  await expect(
+    page.getByText(/\.var\/app\/com.valvesoftware.Steam/),
+  ).toBeVisible();
+  await getAppSetupClientLogButton(page, "poe2").click();
+  await expect(getAppSetupClientLogInput(page, "poe2")).toHaveValue(clientPath);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Privacy & Telemetry" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Capture source", exact: true }),
+  ).toHaveValue("portal:desktop");
+  expect((await getAppSetupE2ECalls(page)).clientLogPathUpdates).toContainEqual(
+    {
+      game: "poe2",
+      path: clientPath,
+    },
+  );
+  await expectNoUnexpectedAppSetupBridgeCalls(page);
+});
+
 function createSetupCompletionTransitions(
   includeBackNavigation: boolean,
 ): AppSetupE2ETransition[] {

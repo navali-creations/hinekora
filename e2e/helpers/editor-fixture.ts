@@ -816,6 +816,7 @@ async function setupEditorE2E(page: Page, options: SetupEditorE2EOptions = {}) {
       ).__HINEKORA_E2E__ = state;
       const electron: EditorE2EElectron = {
         app: createBridgeDomain<EditorE2EElectron["app"]>("app", {
+          platform: "win32",
           getVersion: async () => "0.1.1",
         }),
         appSetup: createBridgeDomain<EditorE2EElectron["appSetup"]>(

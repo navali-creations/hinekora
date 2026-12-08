@@ -31,6 +31,36 @@ async function renderOverlaySettings() {
 }
 
 describe("OverlaySettingsCard", () => {
+  it("explains Linux capture behavior without offering an ineffective exclusion preference", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "electron");
+    Object.defineProperty(window, "electron", {
+      configurable: true,
+      value: { managedRecorder: { supportsOverlayCaptureExclusion: false } },
+    });
+
+    try {
+      await renderOverlaySettings();
+      expect(
+        container.querySelector(
+          'input[aria-label="Include overlays in captures"]',
+        ),
+      ).toBeNull();
+      expect(container.textContent).toContain("Choose the game window");
+      const startup = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Show recording overlay at startup"]',
+      );
+      await act(async () => {
+        startup?.click();
+      });
+      expect(storeMocks.updatePreference).toHaveBeenCalledExactlyOnceWith(
+        "recorderOverlayShowOnStartup",
+        false,
+      );
+    } finally {
+      if (original) Object.defineProperty(window, "electron", original);
+      else Reflect.deleteProperty(window, "electron");
+    }
+  });
   beforeEach(() => {
     container = document.createElement("div");
     document.body.append(container);

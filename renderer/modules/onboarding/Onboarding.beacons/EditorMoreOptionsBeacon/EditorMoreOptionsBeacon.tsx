@@ -4,6 +4,7 @@ import { FiInfo } from "react-icons/fi";
 import { Popover } from "../../Onboarding.components/Popover/Popover";
 
 function EditorMoreOptionsBeacon(props: PopoverComponentProps) {
+  const isLinux = window.electron?.app?.platform === "linux";
   return (
     <Popover
       title="More options"
@@ -25,9 +26,9 @@ function EditorMoreOptionsBeacon(props: PopoverComponentProps) {
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
               <span>
-                Copy to clipboard renders the current edit and places the video
-                file on the Windows clipboard. A Processing pill appears while
-                it runs.
+                {isLinux
+                  ? "Copy video path renders the current edit and copies the saved video's path as text. A Processing pill appears while it runs."
+                  : "Copy to clipboard renders the current edit and places the video file on the Windows clipboard. A Processing pill appears while it runs."}
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -42,11 +43,18 @@ function EditorMoreOptionsBeacon(props: PopoverComponentProps) {
 
         <div className="alert border border-info bg-secondary text-info">
           <FiInfo size={20} />
-          <span>
-            Copy to clipboard creates a video file you can paste directly into
-            places like Discord with <kbd className="kbd kbd-xs">Ctrl</kbd>{" "}
-            <kbd className="kbd kbd-xs">V</kbd>.
-          </span>
+          {isLinux ? (
+            <span>
+              Copy video path copies the location of the saved video. To share
+              it in Discord or another app, attach the saved video file.
+            </span>
+          ) : (
+            <span>
+              Copy to clipboard creates a video file you can paste directly into
+              places like Discord with <kbd className="kbd kbd-xs">Ctrl</kbd>{" "}
+              <kbd className="kbd kbd-xs">V</kbd>.
+            </span>
+          )}
         </div>
       </div>
     </Popover>

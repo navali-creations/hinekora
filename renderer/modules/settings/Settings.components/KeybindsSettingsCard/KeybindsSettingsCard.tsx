@@ -19,6 +19,7 @@ const KEYBIND_EDITING_NOTICE =
   "Global keybinds can only be changed while recording and rewind are stopped.";
 
 function KeybindsSettingsCard() {
+  const isLinux = window.electron?.app?.platform === "linux";
   const { settingsValue, updateSettings } = useSettingsShallow((settings) => ({
     settingsValue: settings.value,
     updateSettings: settings.update,
@@ -55,7 +56,9 @@ function KeybindsSettingsCard() {
       <div className="mb-3">
         <h2 className="m-0 font-semibold text-base">Keybinds</h2>
         <p className="m-0 text-base-content/55 text-sm">
-          Global keyboard shortcuts work while Hinekora is in the background.
+          {isLinux
+            ? "Global shortcuts depend on your Linux desktop and XWayland. If they do not work outside Hinekora, use the recording overlay controls."
+            : "Global keyboard shortcuts work while Hinekora is in the background."}
         </p>
       </div>
 
@@ -72,7 +75,9 @@ function KeybindsSettingsCard() {
           Global
         </h3>
         <p className="m-0 text-base-content/50 text-xs">
-          Registered with the OS and active while the app is in the background.
+          {isLinux
+            ? "Registration status is shown below. Desktop restrictions can still affect shortcuts while another app is focused."
+            : "Registered with the OS and active while the app is in the background."}
         </p>
       </div>
 

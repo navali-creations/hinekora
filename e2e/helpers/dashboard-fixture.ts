@@ -182,6 +182,7 @@ interface AppSetupE2ETransition {
 }
 
 interface DashboardE2EFixture {
+  platform: NodeJS.Platform;
   activitySessions: ActivitySessionLibraryItem[];
   activitySessionTimelines: Record<string, ActivitySessionTimeline>;
   appSetupTransitions: AppSetupE2ETransition[];
@@ -233,6 +234,7 @@ type DashboardE2EElectron = Omit<Window["electron"], "settings"> & {
 const dashboardE2ENow = "2026-06-25T00:00:00.000Z";
 
 interface DashboardE2EOptions {
+  platform?: NodeJS.Platform;
   captureSources?: CapturePreviewSource[];
   audioOutputState?: ManagedRecorderAudioOutputState;
   activeGame?: GameId;
@@ -277,6 +279,7 @@ function getCurrentE2ELeagueName(
 function createDashboardE2EFixture(
   options: DashboardE2EOptions = {},
 ): DashboardE2EFixture {
+  const platform = options.platform ?? "win32";
   const setupState = options.setupState ?? {
     currentStep: 3,
     isComplete: true,
@@ -341,27 +344,40 @@ function createDashboardE2EFixture(
     selectedCaptureProfileId,
     selectedProfileId,
   };
-  const sources: CapturePreviewSource[] = [
-    {
-      displayId: "1",
-      height: 1440,
-      id: "screen:1:0",
-      kind: "screen",
-      name: "Screen 1 (Display Model)",
-      thumbnailDataUrl: null,
-      width: 2560,
-    },
-    {
-      displayId: null,
-      height: 1440,
-      id: "window:poe2:1",
-      kind: "window",
-      game: "poe2",
-      name: "Path of Exile 2",
-      thumbnailDataUrl: null,
-      width: 2560,
-    },
-  ];
+  const sources: CapturePreviewSource[] =
+    platform === "linux"
+      ? [
+          {
+            displayId: null,
+            height: null,
+            id: "portal:desktop",
+            kind: "portal",
+            name: "System window or screen picker",
+            thumbnailDataUrl: null,
+            width: null,
+          },
+        ]
+      : [
+          {
+            displayId: "1",
+            height: 1440,
+            id: "screen:1:0",
+            kind: "screen",
+            name: "Screen 1 (Display Model)",
+            thumbnailDataUrl: null,
+            width: 2560,
+          },
+          {
+            displayId: null,
+            height: 1440,
+            id: "window:poe2:1",
+            kind: "window",
+            game: "poe2",
+            name: "Path of Exile 2",
+            thumbnailDataUrl: null,
+            width: 2560,
+          },
+        ];
   const profile: Profile = options.profile ?? {
     captureTarget: {
       height: 1440,
@@ -481,6 +497,7 @@ function createDashboardE2EFixture(
       watching: false,
     },
     now: dashboardE2ENow,
+    platform,
     poeProcessState,
     profile,
     captureProfile,
@@ -1194,6 +1211,7 @@ async function setupDashboardE2E(
 
       const electron: DashboardE2EElectron = {
         app: createBridgeDomain<DashboardE2EElectron["app"]>("app", {
+          platform: fixture.platform,
           getVersion: async () => "0.1.2",
           selectPath: async (input: AppSelectPathInput) => {
             calls.pathSelectionRequests.push(clone(input));
@@ -1446,9 +1464,8 @@ async function setupDashboardE2E(
         managedRecorder: createBridgeDomain<
           DashboardE2EElectron["managedRecorder"]
         >("managedRecorder", {
-          supportsOverlayCaptureExclusion: !fixture.sources.some(
-            (source) => source.kind === "portal",
-          ),
+          supportsOverlayCaptureExclusion:
+            fixture.platform === "win32" || fixture.platform === "darwin",
           getAudioOutputState: async () => audioOutputState,
           getCaptureMode: async () => captureMode,
           getRecordingStorageEstimates: async ({ configurations }) => {

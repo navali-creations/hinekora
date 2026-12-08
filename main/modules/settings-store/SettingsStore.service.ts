@@ -68,7 +68,7 @@ class SettingsStoreService {
     SettingsStoreService.instance = null;
   }
 
-  constructor() {
+  constructor(private readonly platform: NodeJS.Platform = process.platform) {
     this.repository = new SettingsStoreRepository(
       DatabaseService.getInstance(),
     );
@@ -144,6 +144,7 @@ class SettingsStoreService {
   }
 
   applyStartupSettings(settings = this.get()): void {
+    if (this.platform !== "win32" && this.platform !== "darwin") return;
     app.setLoginItemSettings({
       args: settings.appStartMinimized ? [START_MINIMIZED_ARG] : [],
       openAtLogin: settings.appLaunchOnStartup,

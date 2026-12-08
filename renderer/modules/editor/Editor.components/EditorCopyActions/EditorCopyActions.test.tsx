@@ -38,6 +38,32 @@ async function renderCopyActions(variant?: "button" | "menu") {
 }
 
 describe("EditorCopyActions", () => {
+  it("labels Linux clipboard copying as a video path and shows the matching completion state", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "electron");
+    Object.defineProperty(window, "electron", {
+      configurable: true,
+      value: { app: { platform: "linux" } },
+    });
+
+    try {
+      await renderCopyActions();
+      expect(container.querySelector("button")?.textContent).toBe(
+        "Copy video path",
+      );
+      await act(async () => {
+        container.querySelector("button")?.click();
+      });
+      expect(storeMocks.copyProjectToClipboard).toHaveBeenCalledOnce();
+      configureEditorState({ clipboardState: { status: "copied" } });
+      await renderCopyActions("menu");
+      expect(container.querySelector("button")?.textContent).toBe(
+        "Video path copied",
+      );
+    } finally {
+      if (original) Object.defineProperty(window, "electron", original);
+      else Reflect.deleteProperty(window, "electron");
+    }
+  });
   beforeEach(() => {
     container = document.createElement("div");
     document.body.append(container);

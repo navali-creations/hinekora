@@ -1,11 +1,14 @@
 import { type PopoverComponentProps, ReperePopover } from "@repere/react";
+import clsx from "clsx";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { useOnboardingActions } from "~/renderer/store";
 
 import { useOnboardingMutationRefresh } from "../../Onboarding.hooks/useOnboardingMutationRefresh/useOnboardingMutationRefresh";
+import { usePopoverViewportFit } from "../../Onboarding.hooks/usePopoverViewportFit/usePopoverViewportFit";
 import { RepereButton } from "../RepereButton/RepereButton";
+import styles from "./Popover.module.css";
 
 type PopoverProps = {
   title: string;
@@ -24,6 +27,7 @@ function Popover({
   const [isDismissingAll, setIsDismissingAll] = useState(false);
   const { dismissAll } = useOnboardingActions();
   const runOnboardingMutation = useOnboardingMutationRefresh();
+  const popoverRef = usePopoverViewportFit();
 
   const handleDismissAll = async () => {
     setIsDismissingAll(true);
@@ -40,14 +44,20 @@ function Popover({
   return (
     <ReperePopover
       {...props}
-      className={`w-[400px] rounded-2xl border-2 border-primary p-3 shadow-lg shadow-primary/50 [background:color-mix(in_oklab,var(--color-accent)_30%,black)] ${
-        className ?? ""
-      }`}
+      ref={popoverRef}
+      className={clsx(
+        styles.popover,
+        "w-[400px] rounded-2xl border-2 border-primary p-3 shadow-lg shadow-primary/50 [background:color-mix(in_oklab,var(--color-accent)_30%,black)]",
+        className,
+      )}
     >
       <ReperePopover.Title>
         <span className="font-bold text-xl text-primary">{title}</span>
       </ReperePopover.Title>
-      <ReperePopover.Content className="text-sm">
+      <ReperePopover.Content
+        className="min-h-0 overflow-y-auto overscroll-contain text-sm"
+        data-testid="onboarding-popover-content"
+      >
         {subtitle && <p className="text-base-content">{subtitle}</p>}
         {children && (
           <>
@@ -56,7 +66,7 @@ function Popover({
           </>
         )}
       </ReperePopover.Content>
-      <ReperePopover.Footer className="mt-3 flex gap-2">
+      <ReperePopover.Footer className="mt-3 flex shrink-0 gap-2">
         <button
           className="btn btn-ghost h-8 flex-1 text-primary hover:bg-primary/10 hover:text-primary disabled:text-primary/40"
           disabled={isDismissingAll}

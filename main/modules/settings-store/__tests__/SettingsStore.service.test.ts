@@ -427,22 +427,39 @@ describe("SettingsStoreService", () => {
     }
   });
 
-  it("applies login item settings when startup preferences change", () => {
+  it.each(["win32", "darwin"] as const)(
+    "applies login item settings on %s when startup preferences change",
+    (platform) => {
+      const database = DatabaseService.getInstance(":memory:");
+      const service = new SettingsStoreService(platform);
+
+      try {
+        service.update({ appLaunchOnStartup: true });
+        expect(electronMocks.setLoginItemSettings).toHaveBeenLastCalledWith({
+          args: [],
+          openAtLogin: true,
+        });
+
+        service.update({ appStartMinimized: true });
+        expect(electronMocks.setLoginItemSettings).toHaveBeenLastCalledWith({
+          args: ["--hidden"],
+          openAtLogin: true,
+        });
+      } finally {
+        database.close();
+      }
+    },
+  );
+
+  it("keeps Linux startup preferences without calling unsupported login item APIs", () => {
     const database = DatabaseService.getInstance(":memory:");
-    const service = new SettingsStoreService();
+    const service = new SettingsStoreService("linux");
 
     try {
-      service.update({ appLaunchOnStartup: true });
-      expect(electronMocks.setLoginItemSettings).toHaveBeenLastCalledWith({
-        args: [],
-        openAtLogin: true,
-      });
-
       service.update({ appStartMinimized: true });
-      expect(electronMocks.setLoginItemSettings).toHaveBeenLastCalledWith({
-        args: ["--hidden"],
-        openAtLogin: true,
-      });
+      service.applyStartupSettings();
+      expect(service.get().appStartMinimized).toBe(true);
+      expect(electronMocks.setLoginItemSettings).not.toHaveBeenCalled();
     } finally {
       database.close();
     }

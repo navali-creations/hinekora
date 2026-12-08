@@ -1,0 +1,22 @@
+.popover[data-repere-popover][data-anchor-point]:popover-open {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  max-inline-size: calc(100dvw - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  overflow: hidden;
+}
+
+.popover > :first-child {
+  flex-shrink: 0;
+}
+
+.popover[data-repere-popover][data-anchor-point][data-viewport-fallback]:popover-open {
+  inset: 1rem;
+  /* Reset the library's inline offsets only while viewport centering is needed. */
+  margin: auto !important;
+  block-size: fit-content;
+  translate: none;
+  position-area: none;
+  position-try-fallbacks: none;
+}

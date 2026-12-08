@@ -23,6 +23,7 @@ interface AppSetupE2ECalls {
 }
 
 interface AppSetupE2EOptions {
+  platform?: NodeJS.Platform;
   appSetupTransitions?: AppSetupE2ETransition[];
   currentStep?: SetupState["currentStep"];
   initialValidation?: StepValidationResult;
@@ -70,6 +71,7 @@ async function setupAppSetupE2E(
   const selectedGames = options.selectedGames ?? ["poe1", "poe2"];
 
   await setupDashboardE2E(page, {
+    platform: options.platform ?? "win32",
     activeGame: selectedGames[0] ?? "poe1",
     appSetupTransitions: options.appSetupTransitions ?? [],
     ...(options.initialValidation

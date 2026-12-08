@@ -4,6 +4,7 @@ import { FiInfo } from "react-icons/fi";
 import { Popover } from "../../Onboarding.components/Popover/Popover";
 
 function CaptureSourceBeacon(props: PopoverComponentProps) {
+  const isLinux = window.electron?.app?.platform === "linux";
   return (
     <Popover
       title="Capture source"
@@ -19,8 +20,9 @@ function CaptureSourceBeacon(props: PopoverComponentProps) {
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
               <span>
-                Use the source dropdown to choose a screen, a live game window,
-                or a game window that is not running yet.
+                {isLinux
+                  ? "Use the system window or screen picker, then choose Show Preview. Your desktop opens a sharing dialog; select the running game window or the screen you want to record."
+                  : "Use the source dropdown to choose a screen, a live game window, or a game window that is not running yet."}
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -33,8 +35,9 @@ function CaptureSourceBeacon(props: PopoverComponentProps) {
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
               <span>
-                When a game-specific source is selected, the matching capture
-                profile and game selection stay in sync.
+                {isLinux
+                  ? "Your desktop may remember the sharing choice for each capture profile. It can ask for permission again when capture starts."
+                  : "When a game-specific source is selected, the matching capture profile and game selection stay in sync."}
               </span>
             </li>
           </ul>
@@ -50,12 +53,18 @@ function CaptureSourceBeacon(props: PopoverComponentProps) {
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
               <span>
-                Show Preview confirms the correct source before you record.
+                {isLinux
+                  ? "Show Preview opens a separate preview window. The same source is used for recording and rewind. Aura capture has its own sharing permission."
+                  : "Show Preview confirms the correct source before you record."}
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
-              <span>Refresh reloads available windows and monitors.</span>
+              <span>
+                {isLinux
+                  ? "To pick another source, stop recording and rewind, open Show Preview, then choose Change recording source."
+                  : "Refresh reloads available windows and monitors."}
+              </span>
             </li>
             <li className="flex items-start gap-2">
               <span className="mt-0.5 text-accent">•</span>
@@ -70,8 +79,9 @@ function CaptureSourceBeacon(props: PopoverComponentProps) {
         <div className="alert border border-info bg-secondary text-info">
           <FiInfo size={20} />
           <span>
-            A not-running game source becomes active automatically once the
-            selected game window appears.
+            {isLinux
+              ? "Start the game before selecting its window. Choose the game window instead of the entire screen to keep other windows and Hinekora overlays out of recordings."
+              : "A not-running game source becomes active automatically once the selected game window appears."}
           </span>
         </div>
       </div>

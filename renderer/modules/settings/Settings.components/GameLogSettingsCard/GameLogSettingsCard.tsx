@@ -6,6 +6,7 @@ import {
   FiInfo as Info,
 } from "react-icons/fi";
 
+import { LinuxClientLogHelp } from "~/renderer/modules/client-log/ClientLog.components/LinuxClientLogHelp/LinuxClientLogHelp";
 import { useClientLogShallow, useSettingsShallow } from "~/renderer/store";
 
 import { type GameId, maskPath } from "~/types";
@@ -78,6 +79,7 @@ function GameLogSettingsCard() {
       <p className="sr-only">
         Configure paths to your Path of Exile client logs
       </p>
+      <LinuxClientLogHelp />
       {clientLogFields.map((field) => {
         const path = paths[field.game];
         const isRevealed = revealedPaths[field.game] === true;

@@ -15,6 +15,7 @@ function EditorCopyActions({
   disabled = false,
   variant = "button",
 }: EditorCopyActionsProps) {
+  const isLinux = window.electron?.app?.platform === "linux";
   const {
     clipboardStatus,
     copyProjectToClipboard,
@@ -43,11 +44,11 @@ function EditorCopyActions({
     project,
     selectedClipId,
   });
-  let copyLabel = "Copy to clipboard";
+  let copyLabel = isLinux ? "Copy video path" : "Copy to clipboard";
   if (isCopying) {
     copyLabel = "Processing";
   } else if (isCopied) {
-    copyLabel = "Copied to clipboard";
+    copyLabel = isLinux ? "Video path copied" : "Copied to clipboard";
   } else if (isFailed) {
     copyLabel = "Copy failed";
   }
@@ -123,7 +124,12 @@ function EditorCopyActions({
   return (
     <div
       className="tooltip tooltip-left no-drag"
-      data-tip={disabledReason ?? "Copies the video in its current state"}
+      data-tip={
+        disabledReason ??
+        (isLinux
+          ? "Renders the video and copies its saved file path as text"
+          : "Copies the video in its current state")
+      }
     >
       {button}
     </div>

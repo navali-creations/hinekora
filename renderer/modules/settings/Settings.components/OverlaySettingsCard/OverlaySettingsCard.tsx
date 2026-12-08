@@ -1,6 +1,8 @@
 import { OverlayPreferenceToggleRow } from "../OverlayPreferenceToggleRow/OverlayPreferenceToggleRow";
 
 function OverlaySettingsCard() {
+  const supportsExclusion =
+    window.electron?.managedRecorder?.supportsOverlayCaptureExclusion !== false;
   return (
     <section className="col-span-12 space-y-3">
       <p className="sr-only">Overlay settings</p>
@@ -22,13 +24,22 @@ function OverlaySettingsCard() {
           preferenceKey="recorderOverlayStartMinimized"
         />
 
-        <OverlayPreferenceToggleRow
-          ariaLabel="Include overlays in captures"
-          defaultValue={false}
-          description="Keep all Hinekora overlays visible in Windows screenshots, Hinekora rewinds and recordings, and other capture tools."
-          label="Include Overlays in Captures"
-          preferenceKey="overlayWindowsIncludeInCaptures"
-        />
+        {supportsExclusion ? (
+          <OverlayPreferenceToggleRow
+            ariaLabel="Include overlays in captures"
+            defaultValue={false}
+            description="Keep all Hinekora overlays visible in Windows screenshots, Hinekora rewinds and recordings, and other capture tools."
+            label="Include Overlays in Captures"
+            preferenceKey="overlayWindowsIncludeInCaptures"
+          />
+        ) : (
+          <p className="py-3 text-base-content/60 text-sm">
+            Linux screen capture cannot automatically exclude Hinekora overlays.
+            Choose the game window in the system sharing dialog to keep overlays
+            out of recordings, or hide overlays before sharing the entire
+            screen.
+          </p>
+        )}
       </div>
 
       <div className="border-base-content/10 border-t pt-4">
