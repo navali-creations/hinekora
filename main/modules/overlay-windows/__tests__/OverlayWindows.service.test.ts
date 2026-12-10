@@ -960,7 +960,7 @@ describe("OverlayWindowsService", () => {
     expect(auraManagerOverlays.show).toHaveBeenCalledWith("profile-2");
   });
 
-  it("uses the running game's aura profile when another game is selected", () => {
+  it("keeps the selected aura profile when the running game changes", () => {
     settingsStoreMocks.get.mockReturnValue({
       activeGame: "poe1",
       recordingHideOverlaysFromRecording: true,
@@ -995,10 +995,10 @@ describe("OverlayWindowsService", () => {
     expect(auraManagerOverlays.hide).toHaveBeenCalledOnce();
     expect(auraManagerOverlays.setGameRunningActive).toHaveBeenCalledWith(true);
     expect(auraManagerOverlays.show).toHaveBeenCalledOnce();
-    expect(auraManagerOverlays.show).toHaveBeenCalledWith("poe2-profile");
+    expect(auraManagerOverlays.show).toHaveBeenCalledWith("poe1-profile");
   });
 
-  it("replaces the pre-detection aura profile with the running game's profile", () => {
+  it("keeps the saved aura profile when a different game starts", () => {
     settingsStoreMocks.get.mockReturnValue({
       activeGame: "poe1",
       recordingHideOverlaysFromRecording: true,
@@ -1027,7 +1027,7 @@ describe("OverlayWindowsService", () => {
 
     expect(auraManagerOverlays.hide).toHaveBeenCalledOnce();
     expect(auraManagerOverlays.show).toHaveBeenCalledOnce();
-    expect(auraManagerOverlays.show).toHaveBeenCalledWith("poe2-profile");
+    expect(auraManagerOverlays.show).toHaveBeenCalledWith("poe1-profile");
   });
 
   it("does not replace a saved profile without auras with another profile", () => {

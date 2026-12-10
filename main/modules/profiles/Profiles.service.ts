@@ -17,9 +17,7 @@ import {
 
 import {
   createDefaultProfile,
-  type GameId,
   hasRenderableAuraPlacements,
-  isProfileAvailableForGame,
   type Profile,
   type ProfileCreateInput,
   ProfileCreateInputSchema,
@@ -27,7 +25,7 @@ import {
   ProfileDuplicateInputSchema,
   type ProfileUpdateInput,
   ProfileUpdateInputSchema,
-  resolveActiveGameProfile,
+  resolveAuraProfile,
 } from "~/types";
 import { SettingsStoreService } from "../settings-store/SettingsStore.service";
 import { ProfilesChannel } from "./Profiles.channels";
@@ -74,19 +72,71 @@ class ProfilesService {
 
   ensureDefaultProfile(): Profile {
     const profiles = this.list();
-    const existingProfile =
-      profiles.find((profile) => profile.game === null) ?? profiles[0] ?? null;
+    const existingProfile = resolveAuraProfile(
+      profiles,
+      SettingsStoreService.getInstance().get().selectedProfileId,
+    );
     if (existingProfile) {
       return existingProfile;
     }
 
-    return this.create({ name: DEFAULT_AURA_PROFILE_NAME });
+    const database = DatabaseService.getInstance();
+    const settingsStore = SettingsStoreService.getInstance();
+    const created = database.transaction(() => {
+      const defaults = [
+        this.repository.create({ name: "PoE 1" }),
+        this.repository.create({ name: "PoE 2" }),
+      ];
+      const selected =
+        defaults[settingsStore.get().activeGame === "poe1" ? 0 : 1]!;
+      const hasWorkflow = database.queryOne(
+        database.kysely
+          .selectFrom("settings")
+          .select("key")
+          .where("key", "=", "auraWorkflows"),
+      );
+      settingsStore.update({
+        selectedProfileId: selected.id,
+        ...(!hasWorkflow
+          ? {
+              auraWorkflows: {
+                fallbackProfileId: null,
+                whens: [{ id: "default-game", type: "game" as const }],
+                options: defaults.map((_profile, index) => ({
+                  id: `default-game-${index}`,
+                  type: "game" as const,
+                  operator: "and" as const,
+                  conditions: [
+                    {
+                      whenId: "default-game",
+                      game: index === 0 ? ("poe1" as const) : ("poe2" as const),
+                      source: null,
+                      width: null,
+                      height: null,
+                    },
+                  ],
+                })),
+                rules: defaults.map((profile, index) => ({
+                  id: `default-profile-${index}`,
+                  profileId: profile.id,
+                  enabled: true,
+                  operator: "and" as const,
+                  optionIds: [`default-game-${index}`],
+                })),
+              },
+            }
+          : {}),
+      });
+      return selected;
+    });
+    this.publishProfilesChanged();
+    return created;
   }
 
   create(input: ProfileCreateInput): Profile {
-    const profile = this.repository.create(
-      ProfileCreateInputSchema.parse(input),
-    );
+    const profile = this.repository.create({
+      ...ProfileCreateInputSchema.parse(input),
+    });
     this.publishProfilesChanged();
 
     return profile;
@@ -105,7 +155,7 @@ class ProfilesService {
       }
 
       const emptyProfile = createDefaultProfile({
-        game: source.game,
+        game: null,
         name: parsed.name,
       });
       const profile: Profile = {
@@ -125,9 +175,9 @@ class ProfilesService {
   }
 
   update(input: ProfileUpdateInput): Profile {
-    const profile = this.repository.update(
-      ProfileUpdateInputSchema.parse(input),
-    );
+    const profile = this.repository.update({
+      ...ProfileUpdateInputSchema.parse(input),
+    });
     this.publishProfilesChanged();
 
     return profile;
@@ -179,12 +229,11 @@ class ProfilesService {
 
   select(id: string): void {
     const settingsStore = SettingsStoreService.getInstance();
-    const activeGame = settingsStore.get().activeGame;
     const profile = this.list().find((item) => item.id === id) ?? null;
-    if (!profile || !isProfileAvailableForGame(profile, activeGame)) {
+    if (!profile) {
       throw new IpcValidationError(
         ProfilesChannel.Select,
-        "profile is not available for the active game",
+        "profile was not found",
       );
     }
 
@@ -332,17 +381,4 @@ function createResetProfile(profile: Profile): Profile {
   };
 }
 
-function resolveProfileForGame(
-  profiles: Profile[],
-  profileId: string | null | undefined,
-  game: GameId,
-): Profile | null {
-  return resolveActiveGameProfile(profiles, profileId, game);
-}
-
-export {
-  hasRenderableAuraPlacements,
-  isProfileAvailableForGame,
-  ProfilesService,
-  resolveProfileForGame,
-};
+export { hasRenderableAuraPlacements, ProfilesService, resolveAuraProfile };

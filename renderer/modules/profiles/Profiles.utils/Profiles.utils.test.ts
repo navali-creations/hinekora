@@ -1,11 +1,4 @@
-import { describe, expect, it } from "vitest";
-
-import type { Profile } from "~/types";
-import {
-  getProfilesForGame,
-  isProfileAvailableForGame,
-  resolveActiveGameProfile,
-} from "./Profiles.utils";
+import { resolveAuraProfile } from "./Profiles.utils";
 
 function createProfile(overrides: Partial<Profile> = {}): Profile {
   return {
@@ -48,76 +41,26 @@ function createRenderableProfile(overrides: Partial<Profile> = {}): Profile {
   });
 }
 
-describe("resolveActiveGameProfile", () => {
-  it("returns global and matching game profiles", () => {
-    const profiles = [
-      createProfile({ id: "global" }),
-      createProfile({ game: "poe1", id: "profile-1" }),
-      createProfile({ game: "poe2", id: "profile-2", name: "PoE 2" }),
-    ];
-
-    expect(getProfilesForGame(profiles, "poe2")).toEqual([
-      profiles[0],
-      profiles[2],
-    ]);
+describe("resolveAuraProfile", () => {
+  it("keeps the explicit selection regardless of its former game association", () => {
+    const poe1 = createProfile({ id: "poe1", game: "poe1" }),
+      poe2 = createProfile({ id: "poe2", game: "poe2" });
+    expect(resolveAuraProfile([poe1, poe2], "poe2")).toBe(poe2);
+    expect(resolveAuraProfile([poe1, poe2], "poe1")).toBe(poe1);
   });
-
-  it("uses the selected profile when it is available for the active game", () => {
-    const profiles = [
-      createProfile({ id: "global" }),
-      createProfile({ game: "poe2", id: "profile-2", name: "PoE 2" }),
-    ];
-
-    expect(resolveActiveGameProfile(profiles, "global", "poe2")).toBe(
-      profiles[0],
-    );
+  it("uses a renderable profile only when the selection is missing", () => {
+    const empty = createProfile(),
+      configured = createRenderableProfile({ id: "configured" });
+    expect(resolveAuraProfile([empty, configured], "missing")).toBe(configured);
+    expect(resolveAuraProfile([empty, configured], empty.id)).toBe(empty);
   });
-
-  it("falls back when selected profile belongs only to another game", () => {
-    const profiles = [
-      createProfile({ id: "global" }),
-      createProfile({ game: "poe2", id: "profile-2", name: "PoE 2" }),
-    ];
-
-    expect(resolveActiveGameProfile(profiles, "profile-2", "poe1")).toBe(
-      profiles[0],
-    );
-  });
-
-  it("prefers a renderable active game profile over an empty default fallback", () => {
-    const emptyDefault = createProfile({
-      id: "empty-default",
-      name: "Default PoE 2",
-    });
-    const configuredProfile = createRenderableProfile({
-      game: "poe2",
-      id: "configured",
-      name: "Configured",
-    });
-    const profiles = [
-      emptyDefault,
-      configuredProfile,
-      createProfile({ game: "poe1", id: "poe1-profile" }),
-    ];
-
-    expect(resolveActiveGameProfile(profiles, "poe1-profile", "poe2")).toBe(
-      configuredProfile,
-    );
-  });
-
-  it("does not fall back to a game-scoped profile from another game", () => {
-    const profiles = [createProfile({ game: "poe1" })];
-
-    expect(resolveActiveGameProfile(profiles, "profile-1", "poe2")).toBeNull();
-  });
-
-  it("checks optional game scope", () => {
-    const globalProfile = createProfile({ game: null });
-    const poe1Profile = createProfile({ game: "poe1" });
-    const poe2Profile = createProfile({ game: "poe2" });
-
-    expect(isProfileAvailableForGame(globalProfile, "poe2")).toBe(true);
-    expect(isProfileAvailableForGame(poe1Profile, "poe1")).toBe(true);
-    expect(isProfileAvailableForGame(poe2Profile, "poe1")).toBe(false);
+  it("returns the first profile or null without a renderable fallback", () => {
+    const first = createProfile();
+    expect(resolveAuraProfile([first], null)).toBe(first);
+    expect(resolveAuraProfile([], null)).toBeNull();
   });
 });
+
+import { describe, expect, it } from "vitest";
+
+import type { Profile } from "~/types";

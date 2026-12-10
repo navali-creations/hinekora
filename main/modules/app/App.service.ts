@@ -6,6 +6,7 @@ import {
   powerMonitor,
 } from "electron";
 
+import { AuraWorkflowsService } from "~/main/modules/aura-workflows/AuraWorkflows.service";
 import { ClientLogService } from "~/main/modules/client-log";
 import { DatabaseService } from "~/main/modules/database";
 import { EditorService } from "~/main/modules/editor";
@@ -156,6 +157,7 @@ class AppService {
   private async runShutdownCleanup(): Promise<void> {
     this.isQuitting = true;
     logInfo(APP_SCOPE, "Shutdown cleanup started");
+    AuraWorkflowsService.stopIfInitialized();
 
     await this.runShutdownStep("Stopping client log watcher", () => {
       ClientLogService.getInstance().stopWatchFile();

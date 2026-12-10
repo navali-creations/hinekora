@@ -12,4 +12,8 @@ export interface StateImportResult {
   error: string | null;
 }
 
+export type StateImportPreviewResult =
+  | { ok: true; preview: StateImportPreview | null }
+  | { ok: false; error: string };
+
 export type { StateBundle, StateImportMode, StateImportPreview };

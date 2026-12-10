@@ -2,6 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import clsx from "clsx";
 import { Fragment } from "react";
 import { FiBookmark, FiRotateCcw } from "react-icons/fi";
+import { GoGitMergeQueue } from "react-icons/go";
 import { HiViewGrid } from "react-icons/hi";
 import { IoIosRecording } from "react-icons/io";
 import { MdMovieEdit, MdVideoLibrary } from "react-icons/md";
@@ -47,6 +48,13 @@ const navItems = [
     to: "/crop-overlay",
     label: "Aura Manager",
     icon: HiViewGrid,
+    match: undefined,
+    dividerAfter: false,
+  },
+  {
+    to: "/profile-workflows",
+    label: "Profile Rules",
+    icon: GoGitMergeQueue,
     match: undefined,
     dividerAfter: true,
   },
@@ -102,7 +110,12 @@ function SidebarNav() {
                   data-status={isActive ? "active" : undefined}
                   to={item.to}
                 >
-                  <Icon size={20} />
+                  <Icon
+                    size={20}
+                    className={clsx({
+                      "rotate-90": item.to === "/profile-workflows",
+                    })}
+                  />
                   <span className="font-medium">{item.label}</span>
                 </Link>
               </li>

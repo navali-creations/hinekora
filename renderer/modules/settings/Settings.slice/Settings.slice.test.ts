@@ -8,6 +8,7 @@ import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTes
 import {
   type AppSettings,
   type CaptureProfile,
+  createDefaultProfile,
   createDefaultSettings,
   type ManagedRecorderStatus,
 } from "~/types";
@@ -115,6 +116,29 @@ describe("Settings slice", () => {
     expect(getSettings).toHaveBeenCalled();
     expect(updateSettings).toHaveBeenCalledWith({ activeLeague: "Hardcore" });
     expect(store.getState().settings.value?.activeLeague).toBe("Hardcore");
+  });
+
+  it("reflects an automated aura profile selection without persisting it again", async () => {
+    const store = createTestStore();
+    const profile = {
+      ...createDefaultProfile({ name: "TV layout" }),
+      id: "tv-profile",
+    };
+    store.setState({
+      profiles: {
+        ...store.getState().profiles,
+        items: [profile],
+        selectedProfileId: null,
+      },
+    });
+    await store.getState().settings.hydrate();
+    store.getState().settings.startListening();
+    const notify = onSettingsChanged.mock.calls[0]![0] as (
+      value: AppSettings,
+    ) => void;
+    notify({ ...settings, selectedProfileId: profile.id });
+    expect(store.getState().profiles.selectedProfileId).toBe(profile.id);
+    expect(updateSettings).not.toHaveBeenCalled();
   });
 
   it("optimistically persists a preference", async () => {

@@ -48,7 +48,7 @@ function ExpandedRecorderControlsOverlay({
     showBookmarkAction,
   } = useRecorderOverlayControls();
   const {
-    activeGameProfiles,
+    auraProfiles,
     canUnlockAuras,
     handleAddArchedAura,
     handleAddAura,
@@ -130,14 +130,14 @@ function ExpandedRecorderControlsOverlay({
           className={`${styles.profileSelect} my-2 select select-bordered select-primary select-xs h-7 min-h-7 w-full min-w-0 pl-2 pr-6 text-[0.6875rem] font-medium`}
           value={selectedProfile?.id ?? ""}
           onChange={handleProfileChange}
-          disabled={activeGameProfiles.length === 0}
+          disabled={auraProfiles.length === 0}
           title="Aura profile"
           aria-label="Aura profile"
         >
-          {activeGameProfiles.length === 0 ? (
+          {auraProfiles.length === 0 ? (
             <option value="">No profiles</option>
           ) : (
-            activeGameProfiles.map((profile) => (
+            auraProfiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
                 {profile.name}
               </option>

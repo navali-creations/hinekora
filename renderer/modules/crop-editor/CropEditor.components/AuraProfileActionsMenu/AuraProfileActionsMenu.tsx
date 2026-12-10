@@ -1,17 +1,21 @@
-import { type FocusEvent, type MouseEvent, useEffect, useRef } from "react";
+import { Link } from "@tanstack/react-router";
+import type { MouseEvent } from "react";
 import { FiChevronDown } from "react-icons/fi";
 
 import { ShortcutCombo } from "~/renderer/components/ShortcutCombo/ShortcutCombo";
+import { useDismissibleDetails } from "~/renderer/hooks/useDismissibleDetails/useDismissibleDetails";
 import { useAuraProfileSave } from "~/renderer/modules/crop-editor/CropEditor.hooks/useAuraProfileSave/useAuraProfileSave";
 import { getSelectedProfile } from "~/renderer/modules/crop-editor/CropEditor.utils/CropEditor.utils";
-import {
-  useCropEditorShallow,
-  useProfilesShallow,
-  useSettingsSelector,
-} from "~/renderer/store";
+import { useCropEditorShallow, useProfilesShallow } from "~/renderer/store";
+
+import { AuraProfileTransferActions } from "../AuraProfileTransferActions/AuraProfileTransferActions";
 
 function AuraProfileActionsMenu() {
-  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const {
+    ref: detailsRef,
+    close: closeMenu,
+    onBlur: handleMenuBlur,
+  } = useDismissibleDetails();
   const { openProfileActionDialog } = useCropEditorShallow((cropEditor) => ({
     openProfileActionDialog: cropEditor.openProfileActionDialog,
   }));
@@ -21,55 +25,12 @@ function AuraProfileActionsMenu() {
       selectedProfileId: profiles.selectedProfileId,
     }),
   );
-  const activeGame = useSettingsSelector(
-    (settings) => settings.value?.activeGame ?? "poe1",
-  );
-  const profile = getSelectedProfile(
-    profileItems,
-    selectedProfileId,
-    activeGame,
-  );
+  const profile = getSelectedProfile(profileItems, selectedProfileId);
   const saveProfile = useAuraProfileSave(profile?.id ?? null);
 
-  useEffect(() => {
-    const handlePointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !detailsRef.current?.contains(event.target)
-      ) {
-        detailsRef.current?.removeAttribute("open");
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && detailsRef.current?.open) {
-        detailsRef.current.removeAttribute("open");
-        detailsRef.current.querySelector("summary")?.focus();
-      }
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleEscape);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
-
   const handleMenuClick = (event: MouseEvent<HTMLUListElement>) => {
-    if (
-      event.target instanceof Element &&
-      event.target.closest("button") instanceof HTMLButtonElement
-    ) {
-      detailsRef.current?.removeAttribute("open");
-    }
-  };
-  const handleMenuBlur = (event: FocusEvent<HTMLDetailsElement>) => {
-    if (
-      !(event.relatedTarget instanceof Node) ||
-      !event.currentTarget.contains(event.relatedTarget)
-    ) {
-      detailsRef.current?.removeAttribute("open");
+    if (event.target instanceof Element && event.target.closest("button, a")) {
+      closeMenu();
     }
   };
   const handleCreate = () => openProfileActionDialog("create");
@@ -93,17 +54,18 @@ function AuraProfileActionsMenu() {
         onClick={handleMenuClick}
       >
         <li className="list-none">
-          <button
-            className="flex h-8 w-full items-center justify-between gap-3 rounded-md px-3 text-left text-sm transition-colors hover:bg-base-300 disabled:cursor-not-allowed disabled:opacity-45"
-            disabled={!profile}
-            type="button"
-            onClick={saveProfile}
+          <Link
+            className="flex h-8 w-full items-center rounded-md px-3 text-sm hover:bg-base-300"
+            to="/profile-workflows"
           >
-            Save changes
-            <ShortcutCombo keys={["Ctrl", "S"]} />
-          </button>
+            Profile rules
+          </Link>
         </li>
-        <li aria-hidden="true" className="list-none py-1">
+        <li
+          role="separator"
+          aria-orientation="horizontal"
+          className="list-none py-1"
+        >
           <div className="h-px w-full bg-base-content/10" />
         </li>
         <li className="list-none">
@@ -123,7 +85,7 @@ function AuraProfileActionsMenu() {
             type="button"
             onClick={handleEdit}
           >
-            Edit current profile
+            Rename profile
             <ShortcutCombo keys={["Ctrl", "E"]} />
           </button>
         </li>
@@ -137,7 +99,30 @@ function AuraProfileActionsMenu() {
             Duplicate profile
           </button>
         </li>
-        <li aria-hidden="true" className="list-none py-1">
+        <li className="list-none">
+          <button
+            className="flex h-8 w-full items-center justify-between gap-3 rounded-md px-3 text-left text-sm transition-colors hover:bg-base-300 disabled:cursor-not-allowed disabled:opacity-45"
+            disabled={!profile}
+            type="button"
+            onClick={saveProfile}
+          >
+            Save changes
+            <ShortcutCombo keys={["Ctrl", "S"]} />
+          </button>
+        </li>
+        <li
+          role="separator"
+          aria-orientation="horizontal"
+          className="list-none py-1"
+        >
+          <div className="h-px w-full bg-base-content/10" />
+        </li>
+        <AuraProfileTransferActions />
+        <li
+          role="separator"
+          aria-orientation="horizontal"
+          className="list-none py-1"
+        >
           <div className="h-px w-full bg-base-content/10" />
         </li>
         <li className="list-none">

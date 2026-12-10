@@ -3,6 +3,7 @@ import "@sentry/electron/preload";
 
 import { AppAPI } from "~/main/modules/app/App.api";
 import { AppSetupAPI } from "~/main/modules/app-setup/AppSetup.api";
+import { AuraWorkflowsTransferAPI } from "~/main/modules/aura-workflows/AuraWorkflowsTransfer.api";
 import { BookmarksAPI } from "~/main/modules/bookmarks/Bookmarks.api";
 import { CapturePreviewAPI } from "~/main/modules/capture-preview/CapturePreview.api";
 import { CaptureProfilesAPI } from "~/main/modules/capture-profiles/CaptureProfiles.api";
@@ -59,6 +60,7 @@ const fullApi = {
   settings: SettingsStoreAPI,
   storage: StorageAPI,
   stateTransfer: StateTransferAPI,
+  profileWorkflows: AuraWorkflowsTransferAPI,
   updater: UpdaterAPI,
 };
 

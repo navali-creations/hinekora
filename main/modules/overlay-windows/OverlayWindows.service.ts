@@ -13,7 +13,7 @@ import type {
 import {
   hasRenderableAuraPlacements,
   ProfilesService,
-  resolveProfileForGame,
+  resolveAuraProfile,
 } from "~/main/modules/profiles";
 import { RecordingControlsOverlayService } from "~/main/modules/recording-controls-overlay";
 import {
@@ -22,12 +22,13 @@ import {
   ReplayStatusOverlayService,
 } from "~/main/modules/replay-status-overlay";
 import { SettingsStoreService } from "~/main/modules/settings-store";
-import { logInfo } from "~/main/utils/app-log";
+import { logInfo, logWarn } from "~/main/utils/app-log";
 import {
   assertObject,
   assertOptionalBoolean,
   assertString,
   handleValidationError,
+  safeErrorMessage,
 } from "~/main/utils/ipc-validation";
 import { registerGuardedIpcHandler } from "~/main/utils/ipc-window-roles";
 
@@ -192,8 +193,23 @@ class OverlayWindowsService {
       status: managedRecorder.getStatus(),
     });
     this.applyOverlayCaptureProtection();
+    let selectedAuraProfileId = settings.selectedProfileId;
     this.settingsChangeUnsubscribe = settingsStore.onDidChange(
       (nextSettings) => {
+        if (selectedAuraProfileId !== nextSettings.selectedProfileId) {
+          selectedAuraProfileId = nextSettings.selectedProfileId;
+          if (selectedAuraProfileId) {
+            void this.auraManagerOverlays
+              .switchRequestedProfile(selectedAuraProfileId)
+              .catch((error) => {
+                logWarn(
+                  OVERLAY_WINDOWS_SCOPE,
+                  "Unable to switch aura overlay profile",
+                  { error: safeErrorMessage(error) },
+                );
+              });
+          }
+        }
         const focusSettingsChanged =
           this.haveOverlayFocusSettingsChanged(nextSettings);
         this.overlayCaptureProtectionSettings = nextSettings;
@@ -575,12 +591,10 @@ class OverlayWindowsService {
   }
 
   private resolveRenderableAuraProfile() {
-    const { activeGame, selectedProfileId } =
-      SettingsStoreService.getInstance().get();
-    const profile = resolveProfileForGame(
+    const { selectedProfileId } = SettingsStoreService.getInstance().get();
+    const profile = resolveAuraProfile(
       ProfilesService.getInstance().list(),
       selectedProfileId,
-      this.runningGame ?? activeGame,
     );
 
     return profile && hasRenderableAuraPlacements(profile) ? profile : null;

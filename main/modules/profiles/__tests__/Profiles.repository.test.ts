@@ -35,14 +35,13 @@ describe("ProfilesRepository", () => {
 
     const updated = repository.update({
       id: created.id,
-      game: "poe2",
       name: "Boss Mapper",
       targetFps: 60,
     });
 
     expect(updated).toMatchObject({
       id: created.id,
-      game: "poe2",
+      game: null,
       name: "Boss Mapper",
       targetFps: 60,
     });

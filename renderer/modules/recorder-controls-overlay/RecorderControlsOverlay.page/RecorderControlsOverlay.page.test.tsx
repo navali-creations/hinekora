@@ -388,7 +388,7 @@ describe("RecorderControlsOverlayPage", () => {
     expect(electronMocks.showAura).toHaveBeenCalledWith("profile-1");
   });
 
-  it("keeps aura actions enabled for the active game profile after a game switch", async () => {
+  it("keeps the explicitly selected aura profile after a game switch", async () => {
     settingsState.value = {
       ...createDefaultSettings(),
       activeGame: "poe2",
@@ -402,14 +402,14 @@ describe("RecorderControlsOverlayPage", () => {
 
     await renderOverlay();
 
-    expect(getProfileSelect(container).value).toBe("profile-poe2");
+    expect(getProfileSelect(container).value).toBe("profile-poe1");
     expect(getButton(container, "Edit auras").disabled).toBe(false);
 
     getButton(container, "Edit auras").click();
     await flushPromises();
 
     expect(electronMocks.setAuraLocked).toHaveBeenCalledWith(false);
-    expect(electronMocks.showAura).toHaveBeenCalledWith("profile-poe2");
+    expect(electronMocks.showAura).toHaveBeenCalledWith("profile-poe1");
   });
 
   it("starts add-aura mode from the default aura button", async () => {

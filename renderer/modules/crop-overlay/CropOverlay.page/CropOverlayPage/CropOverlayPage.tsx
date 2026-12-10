@@ -1,6 +1,8 @@
 import { PageContainer } from "~/renderer/components/PageContainer/PageContainer";
 import { PageContent } from "~/renderer/components/PageContent/PageContent";
 import { PageHeader } from "~/renderer/components/PageHeader/PageHeader";
+import { AuraProfileImportDialog } from "~/renderer/modules/crop-editor/CropEditor.components/AuraProfileImportDialog/AuraProfileImportDialog";
+import { AuraProfileTransferStatus } from "~/renderer/modules/crop-editor/CropEditor.components/AuraProfileTransferStatus/AuraProfileTransferStatus";
 import { AuraTabs } from "~/renderer/modules/crop-editor/CropEditor.components/AuraTabs/AuraTabs";
 import { CropEditorActions } from "~/renderer/modules/crop-editor/CropEditor.components/CropEditorActions/CropEditorActions";
 import { CropEditorPanel } from "~/renderer/modules/crop-editor/CropEditor.components/CropEditorPanel/CropEditorPanel";
@@ -17,10 +19,12 @@ function CropOverlayPage() {
       />
       <PageContent className="grid content-start grid-cols-12 items-start gap-3">
         <ProfileMutationError className="col-span-12" />
+        <AuraProfileTransferStatus />
         <AuraTabs />
         <CropEditorSidebarPanel />
         <CropEditorPanel />
       </PageContent>
+      <AuraProfileImportDialog />
     </PageContainer>
   );
 }

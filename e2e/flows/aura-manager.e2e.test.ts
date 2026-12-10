@@ -119,7 +119,7 @@ test("renders and edits the Aura Manager workflow", async ({ page }) => {
     page.getByRole("button", { name: /Add new profile/ }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Edit current profile/ }),
+    page.getByRole("button", { name: /Rename profile/ }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Duplicate profile" }),
@@ -142,11 +142,11 @@ test("renders and edits the Aura Manager workflow", async ({ page }) => {
 
   await page.keyboard.press("Control+e");
   await expect(
-    page.getByRole("heading", { name: "Edit current profile" }),
+    page.getByRole("heading", { name: "Rename profile" }),
   ).toBeVisible();
   const profileNameInput = page.getByLabel("Profile name");
   await profileNameInput.fill("PoE 2 Updated");
-  await page.getByLabel("Game availability").selectOption("all");
+  await expect(page.getByLabel("Game availability")).toHaveCount(0);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect
     .poll(async () => {
@@ -156,7 +156,7 @@ test("renders and edits the Aura Manager workflow", async ({ page }) => {
         (update) =>
           update.id === auraManagerProfile.id &&
           update.name === "PoE 2 Updated" &&
-          update.game === null,
+          !("game" in update),
       );
     })
     .toBe(true);
@@ -167,7 +167,7 @@ test("renders and edits the Aura Manager workflow", async ({ page }) => {
   await profileActionsButton.click();
   await page.getByRole("button", { name: /Add new profile/ }).click();
   await page.getByLabel("Profile name").fill("Temporary PoE 2");
-  await page.getByLabel("Game availability").selectOption("poe2");
+  await expect(page.getByLabel("Game availability")).toHaveCount(0);
   await page.getByRole("button", { name: "Add profile" }).click();
   await expect
     .poll(async () => {
@@ -177,7 +177,7 @@ test("renders and edits the Aura Manager workflow", async ({ page }) => {
         (profile) => profile.name === "Temporary PoE 2",
       );
     })
-    .toMatchObject({ game: "poe2", name: "Temporary PoE 2" });
+    .toMatchObject({ game: null, name: "Temporary PoE 2" });
   const temporaryProfile = (
     await getDashboardE2ECalls(page)
   ).profileCreates.find((profile) => profile.name === "Temporary PoE 2");

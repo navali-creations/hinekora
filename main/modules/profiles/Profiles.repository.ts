@@ -38,7 +38,7 @@ class ProfilesRepository {
 
     const updated: Profile = {
       ...existing,
-      game: input.game === undefined ? existing.game : input.game,
+      game: null,
       name: input.name ?? existing.name,
       targetFps: input.targetFps ?? existing.targetFps,
       captureTarget:

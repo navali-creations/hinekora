@@ -234,6 +234,7 @@ type DashboardE2EElectron = Omit<Window["electron"], "settings"> & {
 const dashboardE2ENow = "2026-06-25T00:00:00.000Z";
 
 interface DashboardE2EOptions {
+  auraWorkflows?: AppSettings["auraWorkflows"];
   platform?: NodeJS.Platform;
   captureSources?: CapturePreviewSource[];
   audioOutputState?: ManagedRecorderAudioOutputState;
@@ -309,6 +310,7 @@ function createDashboardE2EFixture(
   };
   const settings: AppSettings = {
     ...defaultSettings,
+    auraWorkflows: options.auraWorkflows ?? defaultSettings.auraWorkflows,
     manualReplayShowPreview:
       options.manualReplayShowPreview ??
       defaultSettings.manualReplayShowPreview,
@@ -1655,7 +1657,7 @@ async function setupDashboardE2E(
                 ...fixture.profile,
                 captureTarget: null,
                 cropRegions: [],
-                game: input.game ?? null,
+                game: null,
                 id: `profile-${profilesById.size + 1}`,
                 name: input.name,
                 overlayPlacements: [],
@@ -1664,7 +1666,7 @@ async function setupDashboardE2E(
               };
               calls.profileCreates.push(
                 clone({
-                  game: input.game ?? null,
+                  game: null,
                   id: createdProfile.id,
                   name: input.name,
                 }),
@@ -1767,7 +1769,7 @@ async function setupDashboardE2E(
                     ? input.captureTarget
                     : profile.captureTarget,
                 cropRegions: input.cropRegions ?? profile.cropRegions,
-                game: input.game === undefined ? profile.game : input.game,
+                game: null,
                 name: input.name ?? profile.name,
                 overlayPlacements:
                   input.overlayPlacements ?? profile.overlayPlacements,
@@ -2032,7 +2034,10 @@ async function setupDashboardE2E(
         ),
         stateTransfer: createBridgeDomain<
           DashboardE2EElectron["stateTransfer"]
-        >("stateTransfer", {}),
+        >("stateTransfer", { cancelImport: async () => {} }),
+        profileWorkflows: createBridgeDomain<
+          DashboardE2EElectron["profileWorkflows"]
+        >("profileWorkflows", {}),
         updater: createBridgeDomain<DashboardE2EElectron["updater"]>(
           "updater",
           {

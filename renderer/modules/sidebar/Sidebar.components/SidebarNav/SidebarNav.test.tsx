@@ -66,6 +66,7 @@ describe("SidebarNav", () => {
       "Rewinds",
       "Bookmarks",
       "Aura Manager",
+      "Profile Rules",
       "Editor",
       "Draft Edits",
       "Saved Edits",

@@ -327,9 +327,8 @@ describe("Profiles slice", () => {
       profiles: { ...state.profiles, error: "Previous failure" },
     }));
 
-    await store.getState().profiles.create("Mapper", "poe2");
+    await store.getState().profiles.create("Mapper");
     expect(createProfileApi).toHaveBeenCalledWith({
-      game: "poe2",
       name: "Mapper",
     });
     expect(store.getState().profiles.selectedProfileId).toBe("created");
@@ -345,7 +344,7 @@ describe("Profiles slice", () => {
     expect(store.getState().profiles.selectedProfileId).toBe("profile-2");
   });
 
-  it("does not select a profile scoped to another game", async () => {
+  it("selects profiles regardless of their former game scope", async () => {
     const poe1Profile = createProfile({
       game: "poe1",
       id: "poe1-created",
@@ -356,8 +355,12 @@ describe("Profiles slice", () => {
       id: "poe2-current",
       name: "PoE 2",
     });
-    createProfileApi.mockResolvedValueOnce(poe1Profile);
-    updateProfile.mockResolvedValueOnce({ ...poe2Profile, game: "poe1" });
+    createProfileApi.mockResolvedValueOnce({ ...poe1Profile, game: null });
+    updateProfile.mockResolvedValueOnce({
+      ...poe2Profile,
+      game: null,
+      name: "Updated",
+    });
     const store = createTestStoreWithSettings({
       ...createDefaultSettings(),
       activeGame: "poe2",
@@ -371,17 +374,16 @@ describe("Profiles slice", () => {
       },
     }));
 
-    await store.getState().profiles.create("PoE 1", "poe1");
+    await store.getState().profiles.create("PoE 1");
 
-    expect(store.getState().profiles.selectedProfileId).toBe(poe2Profile.id);
+    expect(store.getState().profiles.selectedProfileId).toBe(poe1Profile.id);
 
     await store
       .getState()
-      .profiles.update({ id: poe2Profile.id, game: "poe1" });
+      .profiles.update({ id: poe2Profile.id, name: "Updated" });
 
-    expect(store.getState().profiles.selectedProfileId).toBeNull();
-    expect(selectProfile).not.toHaveBeenCalledWith(poe1Profile.id);
-    expect(updateSettings).toHaveBeenCalledWith({ selectedProfileId: null });
+    expect(store.getState().profiles.selectedProfileId).toBe(poe2Profile.id);
+    expect(selectProfile).toHaveBeenCalledWith(poe1Profile.id);
   });
 
   it("duplicates an existing profile into an independently selected profile", async () => {
@@ -684,7 +686,7 @@ describe("Profiles slice", () => {
 
     expect(deleteProfile).toHaveBeenCalledWith(poe1Profile.id);
     expect(store.getState().profiles.items).toEqual([poe2Profile]);
-    expect(store.getState().profiles.selectedProfileId).toBeNull();
+    expect(store.getState().profiles.selectedProfileId).toBe(poe2Profile.id);
   });
 
   it("replaces all profiles with the authoritative global fallback", async () => {

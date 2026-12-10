@@ -31,7 +31,7 @@ describe("ProfilesService", () => {
     vi.restoreAllMocks();
   });
 
-  it("creates one global default aura profile once and publishes changes", () => {
+  it("creates two global aura profiles with enabled game workflows once and publishes changes", () => {
     const mainSend = vi.fn();
     const auraSend = vi.fn();
     const recorderSend = vi.fn();
@@ -59,19 +59,37 @@ describe("ProfilesService", () => {
     const existing = service.ensureDefaultProfile();
 
     expect(created).toMatchObject({
-      name: "Default Aura Profile",
+      name: "PoE 1",
       game: null,
     });
     expect(existing.id).toBe(created.id);
-    expect(service.list()).toHaveLength(1);
+    expect(service.list()).toHaveLength(2);
+    const workflow = SettingsStoreService.getInstance().get().auraWorkflows;
+    expect(workflow.rules).toHaveLength(2);
+    expect(workflow.rules.every((rule) => rule.enabled)).toBe(true);
+    expect(
+      workflow.options.map((option) => option.conditions[0]?.game),
+    ).toEqual(["poe1", "poe2"]);
     expect(service.list()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ game: null, name: "Default Aura Profile" }),
+        expect.objectContaining({ game: null, name: "PoE 1" }),
       ]),
     );
-    expect(mainSend).toHaveBeenCalledTimes(1);
-    expect(auraSend).toHaveBeenCalledTimes(1);
-    expect(recorderSend).toHaveBeenCalledTimes(1);
+    expect(
+      mainSend.mock.calls.filter(
+        ([channel]) => channel === ProfilesChannel.Changed,
+      ),
+    ).toHaveLength(1);
+    expect(
+      auraSend.mock.calls.filter(
+        ([channel]) => channel === ProfilesChannel.Changed,
+      ),
+    ).toHaveLength(1);
+    expect(
+      recorderSend.mock.calls.filter(
+        ([channel]) => channel === ProfilesChannel.Changed,
+      ),
+    ).toHaveLength(1);
     expect(unscopedSend).not.toHaveBeenCalled();
     expect(destroyedSend).not.toHaveBeenCalled();
     expect(mainSend).toHaveBeenLastCalledWith(
@@ -87,7 +105,7 @@ describe("ProfilesService", () => {
     const listener = vi.fn();
     const unsubscribe = service.onDidChange(listener);
 
-    const created = service.create({ name: "Mapper", game: "poe2" });
+    const created = service.create({ name: "Mapper" });
     unsubscribe();
     service.update({ id: created.id, name: "Ignored" });
 
@@ -114,7 +132,7 @@ describe("ProfilesService", () => {
     service.onDidChange(throwingListener);
     service.onDidChange(survivingListener);
 
-    service.create({ name: "Mapper", game: "poe1" });
+    service.create({ name: "Mapper" });
 
     expect(survivingListener).toHaveBeenCalledWith([
       expect.objectContaining({ name: "Mapper" }),
@@ -153,7 +171,7 @@ describe("ProfilesService", () => {
       { isDestroyed: () => false, webContents },
     ]);
     const service = new ProfilesService();
-    const profile = service.create({ name: "Mapper", game: "poe2" });
+    const profile = service.create({ name: "Mapper" });
 
     expect(service.update({ id: profile.id, name: "Bossing" })).toMatchObject({
       id: profile.id,
@@ -192,7 +210,7 @@ describe("ProfilesService", () => {
     DatabaseService.getInstance(":memory:");
     electronMocks.getAllWindows.mockReturnValue([]);
     const service = new ProfilesService();
-    const source = service.create({ name: "PoE 2", game: "poe2" });
+    const source = service.create({ name: "PoE 2" });
     service.update({
       id: source.id,
       cropRegions: [
@@ -214,7 +232,7 @@ describe("ProfilesService", () => {
     });
 
     expect(duplicate).toMatchObject({
-      game: "poe2",
+      game: null,
       name: "PoE 2 Copy",
       targetFps: 45,
       cropRegions: [expect.objectContaining({ id: "crop-1" })],
@@ -249,8 +267,8 @@ describe("ProfilesService", () => {
     DatabaseService.getInstance(":memory:");
     electronMocks.getAllWindows.mockReturnValue([]);
     const service = new ProfilesService();
-    const poe1 = service.create({ name: "PoE 1", game: "poe1" });
-    service.create({ name: "PoE 2", game: "poe2" });
+    const poe1 = service.create({ name: "PoE 1" });
+    service.create({ name: "PoE 2" });
 
     const listSpy = vi.spyOn(service, "list");
     expect(service.deleteAll(poe1.id)).toEqual([
@@ -281,7 +299,7 @@ describe("ProfilesService", () => {
       {},
       { name: "IPC Profile", game: "poe1" },
     );
-    expect(created).toMatchObject({ name: "IPC Profile", game: "poe1" });
+    expect(created).toMatchObject({ name: "IPC Profile", game: null });
 
     expect(await handlers.get(ProfilesChannel.List)?.({})).toEqual([
       expect.objectContaining({ name: "IPC Profile" }),
@@ -289,16 +307,16 @@ describe("ProfilesService", () => {
 
     const id = (created as { id: string }).id;
     SettingsStoreService.getInstance().update({ activeGame: "poe2" });
-    expect(await handlers.get(ProfilesChannel.Select)?.({}, id)).toEqual({
-      ok: false,
-      error: "profile is not available for the active game",
-    });
+    expect(
+      await handlers.get(ProfilesChannel.Select)?.({}, id),
+    ).toBeUndefined();
+    expect(SettingsStoreService.getInstance().get().selectedProfileId).toBe(id);
     SettingsStoreService.getInstance().update({ activeGame: "poe1" });
     expect(
       await handlers.get(ProfilesChannel.Select)?.({}, "missing-profile"),
     ).toEqual({
       ok: false,
-      error: "profile is not available for the active game",
+      error: "profile was not found",
     });
 
     expect(
@@ -313,7 +331,7 @@ describe("ProfilesService", () => {
       },
     );
     expect(duplicated).toMatchObject({
-      game: "poe1",
+      game: null,
       name: "IPC Profile Copy",
     });
 

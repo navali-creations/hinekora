@@ -33,12 +33,6 @@ vi.mock(
   }),
 );
 vi.mock(
-  "../../Settings.components/ProfileTransferSettingsCard/ProfileTransferSettingsCard",
-  () => ({
-    ProfileTransferSettingsCard: () => <div>Profile transfer card</div>,
-  }),
-);
-vi.mock(
   "../../Settings.components/StorageSettingsCard/StorageSettingsCard",
   () => ({
     StorageSettingsCard: () => <div>Storage settings card</div>,
@@ -169,12 +163,15 @@ describe("SettingsPage", () => {
     ).toBe("true");
   });
 
-  it("keeps capture profiles and transfer actions without aura profiles", async () => {
-    await renderSettingsPage("Profiles");
+  it("keeps capture management in Data & Storage while removing the Profiles tab", async () => {
+    await renderSettingsPage("App");
 
-    expect(container.textContent).toContain("Capture profiles panel");
-    expect(container.textContent).toContain("Profile transfer card");
+    expect(container.textContent).not.toContain("Capture profiles panel");
+    expect(container.textContent).not.toContain("Profile transfer card");
+    expect(container.querySelector("#settings-tab-profiles")).toBeNull();
     expect(container.textContent).not.toContain("Aura Profiles");
+    await renderSettingsPage("Data & Storage");
+    expect(container.textContent).toContain("Capture profiles panel");
   });
 
   it("maps settings categories to stable route slugs", () => {

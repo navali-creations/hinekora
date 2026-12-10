@@ -2,7 +2,12 @@ import fs from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { app, dialog } from "electron";
+import { z } from "zod";
 
+import {
+  convertLegacyAuraProfileGames,
+  mergeAuraWorkflows,
+} from "~/main/modules/aura-workflows/AuraWorkflows.compute";
 import { CaptureProfilesService } from "~/main/modules/capture-profiles";
 import { DatabaseService } from "~/main/modules/database";
 import { WindowName } from "~/main/modules/main-window/MainWindow.types";
@@ -32,6 +37,7 @@ import {
 } from "~/types";
 import { StateTransferChannel } from "./StateTransfer.channels";
 import type {
+  StateImportPreviewResult,
   StateImportResult,
   StateTransferResult,
 } from "./StateTransfer.dto";
@@ -168,6 +174,7 @@ class StateTransferService {
   }
 
   async previewImport(): Promise<StateImportPreview | null> {
+    this.cancelImport();
     const result = await dialog.showOpenDialog({
       title: "Import Hinekora Profile Backup",
       properties: ["openFile"],
@@ -179,7 +186,26 @@ class StateTransferService {
     }
 
     const file = await fs.readFile(result.filePaths[0], "utf8");
-    const bundle = StateBundleSchema.parse(JSON.parse(file));
+    const raw: unknown = JSON.parse(file);
+    const bundle = StateBundleSchema.parse(raw);
+    // Read the old switch before settings parsing strips it from the public shape.
+    const disabled = z
+      .object({
+        sections: z.object({
+          settings: z.object({
+            auraWorkflows: z.object({ enabled: z.literal(false) }),
+          }),
+        }),
+      })
+      .safeParse(raw).success;
+    const converted = convertLegacyAuraProfileGames(
+      bundle.sections.profiles,
+      bundle.sections.settings.auraWorkflows,
+      bundle.sections.settings.selectedProfileId,
+      !disabled,
+    );
+    bundle.sections.profiles = converted.profiles;
+    bundle.sections.settings.auraWorkflows = converted.workflow;
     this.pendingImportBundle = bundle;
 
     return {
@@ -188,6 +214,10 @@ class StateTransferService {
       replayClipCount: bundle.sections.replayClips.length,
       settingsIncluded: true,
     };
+  }
+
+  cancelImport(): void {
+    this.pendingImportBundle = null;
   }
 
   async importPortable(mode: StateImportMode): Promise<StateImportResult> {
@@ -219,6 +249,11 @@ class StateTransferService {
           bundle.sections.settings,
           bundle.sections.captureProfiles,
         );
+        if (parsedMode === "merge")
+          settings.auraWorkflows = mergeAuraWorkflows(
+            SettingsStoreService.getInstance().get().auraWorkflows,
+            settings.auraWorkflows,
+          );
 
         if (parsedMode === "replace") {
           ProfilesService.getInstance().replaceAll(bundle.sections.profiles);
@@ -302,6 +337,11 @@ class StateTransferService {
 
   private setupHandlers(): void {
     registerGuardedIpcHandler(
+      StateTransferChannel.CancelImport,
+      [WindowName.Main],
+      () => this.cancelImport(),
+    );
+    registerGuardedIpcHandler(
       StateTransferChannel.ExportPortable,
       [WindowName.Main],
       () => this.exportPortable(),
@@ -309,9 +349,9 @@ class StateTransferService {
     registerGuardedIpcHandler(
       StateTransferChannel.PreviewImport,
       [WindowName.Main],
-      async () => {
+      async (): Promise<StateImportPreviewResult> => {
         try {
-          return await this.previewImport();
+          return { ok: true, preview: await this.previewImport() };
         } catch (error) {
           return handleValidationError(error);
         }

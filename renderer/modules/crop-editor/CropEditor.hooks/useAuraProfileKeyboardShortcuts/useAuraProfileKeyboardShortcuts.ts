@@ -3,11 +3,7 @@ import { useEffect } from "react";
 import { useAuraProfileSave } from "~/renderer/modules/crop-editor/CropEditor.hooks/useAuraProfileSave/useAuraProfileSave";
 import { getSelectedProfile } from "~/renderer/modules/crop-editor/CropEditor.utils/CropEditor.utils";
 import { isKeyboardShortcutEditableTarget } from "~/renderer/modules/keyboard-shortcuts/KeyboardShortcuts.utils/KeyboardShortcuts.utils";
-import {
-  useCropEditorShallow,
-  useProfilesShallow,
-  useSettingsSelector,
-} from "~/renderer/store";
+import { useCropEditorShallow, useProfilesShallow } from "~/renderer/store";
 
 function useAuraProfileKeyboardShortcuts(): void {
   const { openProfileActionDialog, profileActionDialog } = useCropEditorShallow(
@@ -22,14 +18,7 @@ function useAuraProfileKeyboardShortcuts(): void {
       selectedProfileId: profiles.selectedProfileId,
     }),
   );
-  const activeGame = useSettingsSelector(
-    (settings) => settings.value?.activeGame ?? "poe1",
-  );
-  const profile = getSelectedProfile(
-    profileItems,
-    selectedProfileId,
-    activeGame,
-  );
+  const profile = getSelectedProfile(profileItems, selectedProfileId);
   const saveProfile = useAuraProfileSave(profile?.id ?? null);
 
   useEffect(() => {

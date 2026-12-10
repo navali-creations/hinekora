@@ -1,11 +1,8 @@
 import type { ChangeEvent } from "react";
 import { useCallback } from "react";
 
-import {
-  getProfilesForGame,
-  resolveActiveGameProfile,
-} from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
-import { useProfilesShallow, useSettingsSelector } from "~/renderer/store";
+import { resolveAuraProfile } from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
+import { useProfilesShallow } from "~/renderer/store";
 
 import { openRecorderAuraOverlay } from "../ExpandedRecorderControlsOverlay.utils";
 
@@ -20,15 +17,9 @@ function useExpandedRecorderAuraControls(input: {
       selectProfile: profiles.select,
     }),
   );
-  const activeGame = useSettingsSelector(
-    (settings) => settings.value?.activeGame ?? "poe1",
-  );
-  const activeGameProfiles = getProfilesForGame(profileItems, activeGame);
-  const selectedProfile = resolveActiveGameProfile(
-    profileItems,
-    selectedProfileId,
-    activeGame,
-  );
+
+  const auraProfiles = profileItems;
+  const selectedProfile = resolveAuraProfile(profileItems, selectedProfileId);
   const selectedProfileIdForAction = selectedProfile?.id ?? null;
 
   const handleProfileChange = useCallback(
@@ -76,7 +67,7 @@ function useExpandedRecorderAuraControls(input: {
   );
 
   return {
-    activeGameProfiles,
+    auraProfiles,
     canUnlockAuras:
       input.gameRunning && !input.isRecorderBusy && Boolean(selectedProfile),
     handleAddArchedAura,

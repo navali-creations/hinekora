@@ -113,25 +113,13 @@ describe("AuraProfileActionDialog", () => {
     await renderDialog();
 
     expect(document.body.textContent).toContain("Create an empty aura profile");
-    const gameSelect = document.body.querySelector<HTMLSelectElement>(
-      "select:not([required])",
-    );
-    expect(gameSelect?.value).toBe("all");
-    await act(async () => {
-      if (gameSelect) {
-        gameSelect.value = "poe2";
-        gameSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    });
+    expect(document.body.querySelector("select")).toBeNull();
     await act(async () => {
       getButton("Add profile").click();
       await Promise.resolve();
     });
 
-    expect(storeMocks.createProfile).toHaveBeenCalledWith(
-      "New Aura Profile",
-      "poe2",
-    );
+    expect(storeMocks.createProfile).toHaveBeenCalledWith("New Aura Profile");
     expect(storeMocks.closeProfileActionDialog).toHaveBeenCalled();
   });
 
@@ -142,14 +130,7 @@ describe("AuraProfileActionDialog", () => {
     const input =
       document.body.querySelector<HTMLInputElement>('input[type="text"]');
     expect(input?.value).toBe(profile.name);
-    expect(document.body.textContent).toContain("Game availability");
-    const gameSelect = document.body.querySelector("select");
-    await act(async () => {
-      if (gameSelect) {
-        gameSelect.value = "all";
-        gameSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    });
+    expect(document.body.textContent).not.toContain("Game availability");
     await act(async () => {
       getButton("Save changes").click();
       await Promise.resolve();
@@ -157,7 +138,6 @@ describe("AuraProfileActionDialog", () => {
 
     expect(storeMocks.updateProfile).toHaveBeenCalledWith({
       id: profile.id,
-      game: null,
       name: profile.name,
     });
   });

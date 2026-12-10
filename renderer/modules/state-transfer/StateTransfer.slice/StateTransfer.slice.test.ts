@@ -42,12 +42,14 @@ describe("StateTransfer slice", () => {
   const exportPortable = vi.fn();
   const importPortable = vi.fn();
   const previewImport = vi.fn();
+  const cancelImport = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
     exportPortable.mockResolvedValue({ ok: true, path: "C:\\backup.zip" });
     importPortable.mockResolvedValue({ ok: true });
-    previewImport.mockResolvedValue(preview);
+    previewImport.mockResolvedValue({ ok: true, preview });
+    cancelImport.mockResolvedValue(undefined);
 
     Object.defineProperty(window, "electron", {
       configurable: true,
@@ -56,6 +58,7 @@ describe("StateTransfer slice", () => {
           exportPortable,
           importPortable,
           previewImport,
+          cancelImport,
         },
       },
     });
@@ -89,7 +92,7 @@ describe("StateTransfer slice", () => {
   it("stores fallback messages for canceled or failed transfers", async () => {
     const store = createTestStore();
     exportPortable.mockResolvedValueOnce({ ok: false });
-    previewImport.mockResolvedValueOnce(null);
+    previewImport.mockResolvedValueOnce({ ok: true, preview: null });
     importPortable.mockResolvedValueOnce({ ok: false });
 
     await store.getState().stateTransfer.exportPortable();
@@ -98,5 +101,45 @@ describe("StateTransfer slice", () => {
 
     expect(store.getState().stateTransfer.preview).toBeNull();
     expect(store.getState().stateTransfer.lastMessage).toBe("Import failed");
+  });
+  it.each(["rejected", "invalid"])(
+    "shows failed previews without opening an import dialog: %s",
+    async (failure) => {
+      const store = createTestStore();
+      if (failure === "rejected")
+        previewImport.mockRejectedValueOnce(
+          new Error("private C:\\backup.json"),
+        );
+      else
+        previewImport.mockResolvedValueOnce({
+          ok: false,
+          error: "Invalid backup",
+        });
+      await store.getState().stateTransfer.previewImport();
+      expect(store.getState().stateTransfer.preview).toBeNull();
+      expect(store.getState().stateTransfer.lastMessage).toContain(
+        "valid Hinekora profile backup",
+      );
+      expect(store.getState().stateTransfer.isBusy).toBe(false);
+    },
+  );
+  it("releases a prepared import through main when canceled", async () => {
+    const store = createTestStore();
+    await store.getState().stateTransfer.previewImport();
+    await store.getState().stateTransfer.cancelImport();
+    expect(cancelImport).toHaveBeenCalledOnce();
+    expect(store.getState().stateTransfer.preview).toBeNull();
+    expect(store.getState().stateTransfer.lastMessage).toBe("Import canceled");
+    expect(store.getState().stateTransfer.isBusy).toBe(false);
+  });
+  it("keeps the preview available if cancellation fails", async () => {
+    const store = createTestStore();
+    await store.getState().stateTransfer.previewImport();
+    cancelImport.mockRejectedValueOnce(new Error("IPC disconnected"));
+    await store.getState().stateTransfer.cancelImport();
+    expect(store.getState().stateTransfer.preview).toEqual(preview);
+    expect(store.getState().stateTransfer.lastMessage).toContain(
+      "Could not cancel",
+    );
   });
 });

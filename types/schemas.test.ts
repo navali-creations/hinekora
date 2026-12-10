@@ -35,6 +35,12 @@ import {
 describe("shared schemas", () => {
   it("creates bounded default settings", () => {
     expect(createDefaultSettings()).toEqual({
+      auraWorkflows: {
+        fallbackProfileId: null,
+        whens: [],
+        options: [],
+        rules: [],
+      },
       setupCompleted: false,
       setupStep: 0,
       setupVersion: 1,
@@ -600,7 +606,7 @@ describe("shared schemas", () => {
     ).toThrow();
   });
 
-  it("defaults aura profiles to all games and accepts optional game scope updates", () => {
+  it("reads legacy game metadata while keeping profile writes universal", () => {
     const profile = {
       id: "profile-1",
       name: "Default",
@@ -614,9 +620,11 @@ describe("shared schemas", () => {
     };
 
     expect(ProfileSchema.parse(profile)).toEqual(profile);
-    expect(ProfileCreateInputSchema.parse({ name: "Mapper" })).toEqual({
+    expect(ProfileSchema.parse({ ...profile, game: "poe1" }).game).toBe("poe1");
+    expect(
+      ProfileCreateInputSchema.parse({ name: "Mapper", game: "poe2" }),
+    ).toEqual({
       name: "Mapper",
-      game: null,
     });
     expect(
       ProfileDuplicateInputSchema.parse({
@@ -625,10 +633,9 @@ describe("shared schemas", () => {
       }),
     ).toEqual({ sourceId: "profile-1", name: "Mapper Copy" });
     expect(
-      ProfileUpdateInputSchema.parse({ id: "profile-1", game: null }),
+      ProfileUpdateInputSchema.parse({ id: "profile-1", game: "poe1" }),
     ).toEqual({
       id: "profile-1",
-      game: null,
     });
     expect(
       ProfileCreateInputSchema.parse({ name: "  Mapper  " }),

@@ -17,6 +17,7 @@ import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as ClipsRouteImport } from './routes/clips'
 import { Route as CropOverlayRouteImport } from './routes/crop-overlay'
 import { Route as EditorRouteImport } from './routes/editor'
+import { Route as ProfileWorkflowsRouteImport } from './routes/profile-workflows'
 import { Route as RecordingsRouteImport } from './routes/recordings'
 import { Route as RewindsRouteImport } from './routes/rewinds'
 import { Route as SavedEditsRouteImport } from './routes/saved-edits'
@@ -65,6 +66,11 @@ const CropOverlayRoute = CropOverlayRouteImport.update({
 const EditorRoute = EditorRouteImport.update({
   id: '/editor',
   path: '/editor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileWorkflowsRoute = ProfileWorkflowsRouteImport.update({
+  id: '/profile-workflows',
+  path: '/profile-workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RecordingsRoute = RecordingsRouteImport.update({
@@ -122,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/clips': typeof ClipsRoute
   '/crop-overlay': typeof CropOverlayRoute
   '/editor': typeof EditorRoute
+  '/profile-workflows': typeof ProfileWorkflowsRoute
   '/recordings': typeof RecordingsRoute
   '/rewinds': typeof RewindsRoute
   '/saved-edits': typeof SavedEditsRoute
@@ -141,6 +148,7 @@ export interface FileRoutesByTo {
   '/clips': typeof ClipsRoute
   '/crop-overlay': typeof CropOverlayRoute
   '/editor': typeof EditorRoute
+  '/profile-workflows': typeof ProfileWorkflowsRoute
   '/recordings': typeof RecordingsRoute
   '/rewinds': typeof RewindsRoute
   '/saved-edits': typeof SavedEditsRoute
@@ -161,6 +169,7 @@ export interface FileRoutesById {
   '/clips': typeof ClipsRoute
   '/crop-overlay': typeof CropOverlayRoute
   '/editor': typeof EditorRoute
+  '/profile-workflows': typeof ProfileWorkflowsRoute
   '/recordings': typeof RecordingsRoute
   '/rewinds': typeof RewindsRoute
   '/saved-edits': typeof SavedEditsRoute
@@ -182,6 +191,7 @@ export interface FileRouteTypes {
     | '/clips'
     | '/crop-overlay'
     | '/editor'
+    | '/profile-workflows'
     | '/recordings'
     | '/rewinds'
     | '/saved-edits'
@@ -201,6 +211,7 @@ export interface FileRouteTypes {
     | '/clips'
     | '/crop-overlay'
     | '/editor'
+    | '/profile-workflows'
     | '/recordings'
     | '/rewinds'
     | '/saved-edits'
@@ -220,6 +231,7 @@ export interface FileRouteTypes {
     | '/clips'
     | '/crop-overlay'
     | '/editor'
+    | '/profile-workflows'
     | '/recordings'
     | '/rewinds'
     | '/saved-edits'
@@ -240,6 +252,7 @@ export interface RootRouteChildren {
   ClipsRoute: typeof ClipsRoute
   CropOverlayRoute: typeof CropOverlayRoute
   EditorRoute: typeof EditorRoute
+  ProfileWorkflowsRoute: typeof ProfileWorkflowsRoute
   RecordingsRoute: typeof RecordingsRoute
   RewindsRoute: typeof RewindsRoute
   SavedEditsRoute: typeof SavedEditsRoute
@@ -307,6 +320,13 @@ declare module '@tanstack/react-router' {
       path: '/editor'
       fullPath: '/editor'
       preLoaderRoute: typeof EditorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile-workflows': {
+      id: '/profile-workflows'
+      path: '/profile-workflows'
+      fullPath: '/profile-workflows'
+      preLoaderRoute: typeof ProfileWorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/recordings': {
@@ -384,6 +404,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClipsRoute: ClipsRoute,
   CropOverlayRoute: CropOverlayRoute,
   EditorRoute: EditorRoute,
+  ProfileWorkflowsRoute: ProfileWorkflowsRoute,
   RecordingsRoute: RecordingsRoute,
   RewindsRoute: RewindsRoute,
   SavedEditsRoute: SavedEditsRoute,

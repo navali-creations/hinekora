@@ -1,11 +1,11 @@
-import { resolveActiveGameProfile } from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
+import { resolveAuraProfile } from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
 import type {
   BoundStore,
   BoundStoreStateCreator,
   ProfilesSlice,
 } from "~/renderer/store/store.types";
 
-import type { GameId, Profile, ProfileUpdateInput } from "~/types";
+import type { Profile, ProfileUpdateInput } from "~/types";
 
 interface ProfileUpdateCompletion {
   isSettled: boolean;
@@ -151,11 +151,7 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
         let selectedProfileId: string | null = null;
         set((state) => {
           const items = replaceProfile(state.profiles.items, updated);
-          selectedProfileId = resolveSelectedProfileId(
-            items,
-            updated.id,
-            getActiveGame(get),
-          );
+          selectedProfileId = resolveSelectedProfileId(items, updated.id);
           state.profiles.items = items;
           state.profiles.selectedProfileId = selectedProfileId;
           state.profiles.error = null;
@@ -262,7 +258,6 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
         state.profiles.selectedProfileId = resolveSelectedProfileId(
           recoveredItems,
           state.profiles.selectedProfileId,
-          getActiveGame(get),
         );
       }
       state.profiles.error =
@@ -299,7 +294,6 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
             selectedProfileId = resolveSelectedProfileId(
               items,
               preferredProfileId,
-              getActiveGame(get),
             );
             state.profiles.items = items;
             state.profiles.isLoading = false;
@@ -319,17 +313,13 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
           });
         }
       },
-      create: async (name: string, game = null) => {
+      create: async (name: string) => {
         markProfilesChanged();
-        const created = await window.electron.profiles.create({ game, name });
+        const created = await window.electron.profiles.create({ name });
         let selectedProfileId: string | null = null;
         set((state) => {
           const items = replaceProfile(state.profiles.items, created);
-          selectedProfileId = resolveSelectedProfileId(
-            items,
-            created.id,
-            getActiveGame(get),
-          );
+          selectedProfileId = resolveSelectedProfileId(items, created.id);
           state.profiles.items = items;
           state.profiles.selectedProfileId = selectedProfileId;
           state.profiles.error = null;
@@ -400,7 +390,6 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
           const selectedProfileId = resolveSelectedProfileId(
             items,
             get().profiles.selectedProfileId,
-            getActiveGame(get),
           );
           set((state) => {
             state.profiles.items = items;
@@ -435,7 +424,6 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
           const selectedProfileId = resolveSelectedProfileId(
             remainingItems,
             fallbackId,
-            getActiveGame(get),
           );
           set((state) => {
             state.profiles.items = remainingItems;
@@ -478,7 +466,6 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
             selectedProfileId = resolveSelectedProfileId(
               nextItems,
               state.profiles.selectedProfileId,
-              getActiveGame(get),
             );
             state.profiles.items = nextItems;
             state.profiles.selectedProfileId = selectedProfileId;
@@ -558,11 +545,8 @@ function reconcileAuthoritativeProfiles(
 function resolveSelectedProfileId(
   items: Profile[],
   preferredProfileId: string | null,
-  activeGame: GameId,
 ): string | null {
-  return (
-    resolveActiveGameProfile(items, preferredProfileId, activeGame)?.id ?? null
-  );
+  return resolveAuraProfile(items, preferredProfileId)?.id ?? null;
 }
 
 function getSettings(get: () => BoundStore): BoundStore["settings"] | null {
@@ -571,10 +555,6 @@ function getSettings(get: () => BoundStore): BoundStore["settings"] | null {
 
 function getPersistedSelectedProfileId(get: () => BoundStore): string | null {
   return getSettings(get)?.value?.selectedProfileId ?? null;
-}
-
-function getActiveGame(get: () => BoundStore): GameId {
-  return getSettings(get)?.value?.activeGame ?? "poe1";
 }
 
 function createSelectedProfileIdPersister(
@@ -628,7 +608,6 @@ function createSelectedProfileIdPersister(
           state.profiles.selectedProfileId = resolveSelectedProfileId(
             state.profiles.items,
             previousSelectedProfileId,
-            getActiveGame(get),
           );
           state.profiles.error =
             error instanceof Error

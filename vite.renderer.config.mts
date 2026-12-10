@@ -10,6 +10,7 @@ const rendererDependencies = [
   "react-icons/cg",
   "react-icons/fa",
   "react-icons/fi",
+  "react-icons/go",
   "react-icons/gi",
   "react-icons/hi",
   "react-icons/hi2",

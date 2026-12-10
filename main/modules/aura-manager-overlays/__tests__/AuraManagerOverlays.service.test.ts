@@ -147,6 +147,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("switches a requested aura profile while preserving its lock state and leaves hidden overlays closed", async () => {
+  const first = createAuraProfile();
+  const second = createAuraProfile({ id: "profile-2" });
+  vi.spyOn(ProfilesService, "getInstance").mockReturnValue({
+    list: () => [first, second],
+    update: vi.fn(),
+  } as unknown as ProfilesService);
+  const auraWindow = createFakeWindow();
+  electronMocks.browserWindowFactory.mockReturnValue(auraWindow);
+  const coordinator = new GameOverlayCoordinator();
+  const service = new AuraManagerOverlaysService(coordinator);
+  await service.switchRequestedProfile(second.id);
+  expect(electronMocks.BrowserWindow).not.toHaveBeenCalled();
+  service.setGameRunningActive(true);
+  coordinator.setGameRunningActive(true);
+  coordinator.setPoeFocusActive(true);
+  await service.show(first.id);
+  service.setLocked(false);
+  await service.switchRequestedProfile(second.id);
+  expect(getInternals(service).auraOverlayProfileId).toBe(second.id);
+  expect(getInternals(service).auraWindowProfileId).toBe(second.id);
+  expect(service.isLocked()).toBe(false);
+  service.hide();
+  auraWindow.loadFile.mockClear();
+  await service.switchRequestedProfile(first.id);
+  expect(auraWindow.loadFile).not.toHaveBeenCalled();
+});
+
 describe("AuraManagerOverlaysService", () => {
   it.each(["win32", "linux"] as const)(
     "keeps Linux aura video running in the background without changing %s defaults",

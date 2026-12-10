@@ -1,13 +1,3 @@
-import {
-  getProfilesForGame,
-  hasRenderableAuraPlacements,
-  isProfileAvailableForGame,
-  resolveActiveGameProfile,
-} from "~/types";
+import { hasRenderableAuraPlacements, resolveAuraProfile } from "~/types";
 
-export {
-  getProfilesForGame,
-  hasRenderableAuraPlacements,
-  isProfileAvailableForGame,
-  resolveActiveGameProfile,
-};
+export { hasRenderableAuraPlacements, resolveAuraProfile };

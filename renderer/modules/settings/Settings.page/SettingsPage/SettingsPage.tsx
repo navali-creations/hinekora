@@ -13,7 +13,6 @@ import { HelpSettingsCard } from "../../Settings.components/HelpSettingsCard/Hel
 import { KeybindsSettingsCard } from "../../Settings.components/KeybindsSettingsCard/KeybindsSettingsCard";
 import { OverlaySettingsCard } from "../../Settings.components/OverlaySettingsCard/OverlaySettingsCard";
 import { PrivacySettingsCard } from "../../Settings.components/PrivacySettingsCard/PrivacySettingsCard";
-import { ProfileTransferSettingsCard } from "../../Settings.components/ProfileTransferSettingsCard/ProfileTransferSettingsCard";
 import { StorageSettingsCard } from "../../Settings.components/StorageSettingsCard/StorageSettingsCard";
 import { TroubleshootingSettingsCard } from "../../Settings.components/TroubleshootingSettingsCard/TroubleshootingSettingsCard";
 
@@ -25,7 +24,6 @@ const settingsCategories = [
   "Data & Storage",
   "Privacy",
   "Help",
-  "Profiles",
   "Troubleshooting",
 ] as const;
 type SettingsCategory = (typeof settingsCategories)[number];
@@ -37,7 +35,6 @@ const settingsCategoryBySlug = {
   keybinds: "Keybinds",
   overlay: "Overlay",
   privacy: "Privacy",
-  profiles: "Profiles",
   troubleshooting: "Troubleshooting",
 } as const satisfies Record<string, SettingsCategory>;
 type SettingsCategorySlug = keyof typeof settingsCategoryBySlug;
@@ -124,17 +121,16 @@ function SettingsPage({
               {activeCategory === "App" && <AppSettingsCard />}
               {activeCategory === "Keybinds" && <KeybindsSettingsCard />}
               {activeCategory === "Overlay" && <OverlaySettingsCard />}
-              {activeCategory === "Data & Storage" && <StorageSettingsCard />}
-              {activeCategory === "Privacy" && <PrivacySettingsCard />}
-              {activeCategory === "Help" && <HelpSettingsCard />}
-              {activeCategory === "Profiles" && (
+              {activeCategory === "Data & Storage" && (
                 <>
-                  <div className="col-span-12 grid gap-3">
+                  <StorageSettingsCard />
+                  <div className="col-span-12">
                     <CaptureProfilesPanel />
                   </div>
-                  <ProfileTransferSettingsCard />
                 </>
               )}
+              {activeCategory === "Privacy" && <PrivacySettingsCard />}
+              {activeCategory === "Help" && <HelpSettingsCard />}
               {activeCategory === "Troubleshooting" && (
                 <TroubleshootingSettingsCard />
               )}

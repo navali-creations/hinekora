@@ -1,11 +1,7 @@
 import { type ChangeEvent, type MouseEvent, useMemo, useState } from "react";
 
 import { getSelectedProfile } from "~/renderer/modules/crop-editor/CropEditor.utils/CropEditor.utils";
-import {
-  useAuraOverlayShallow,
-  useProfilesShallow,
-  useSettingsSelector,
-} from "~/renderer/store";
+import { useAuraOverlayShallow, useProfilesShallow } from "~/renderer/store";
 
 import { readAuraRouteParams } from "../../AuraOverlay.page/AuraOverlay.page.utils";
 import { AuraOverlayBulkResizeCategoryControls } from "../AuraOverlayBulkResizeCategoryControls/AuraOverlayBulkResizeCategoryControls";
@@ -37,15 +33,11 @@ function AuraOverlayBulkResize() {
       selectedProfileId: profiles.selectedProfileId,
       updateProfileFromCurrent: profiles.updateFromCurrent,
     }));
-  const activeGame = useSettingsSelector(
-    (settings) => settings.value?.activeGame ?? "poe1",
-  );
   const routeProfileId = readAuraRouteParams().get("profileId");
   const profile =
     (routeProfileId
       ? profileItems.find((item) => item.id === routeProfileId)
-      : null) ??
-    getSelectedProfile(profileItems, selectedProfileId, activeGame);
+      : null) ?? getSelectedProfile(profileItems, selectedProfileId);
   const profileId = profile?.id ?? null;
   const [requestedSelection, setRequestedSelection] =
     useState<AuraBulkResizeSelection>({

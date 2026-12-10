@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import type { CapturePreviewSource, GameId } from "../../types";
+import type { CapturePreviewSource } from "../../types";
 import { selectAppBarGame } from "../helpers/appbar-fixture";
 import {
   expectNoUnexpectedDashboardBridgeCalls,
@@ -38,72 +38,6 @@ const poe2WindowSource: CapturePreviewSource = {
   thumbnailDataUrl: null,
   width: 2560,
 };
-
-interface SettingsProfileCase {
-  activeCaptureRowName: string;
-  captureName: string;
-  existingCaptureId: string;
-  existingCaptureName: string;
-  game: GameId;
-  label: string;
-}
-
-const settingsProfileCases: SettingsProfileCase[] = [
-  {
-    activeCaptureRowName: "PoE 2 Capture",
-    captureName: "Boss PoE 2 Capture",
-    existingCaptureId: "capture-profile-1",
-    existingCaptureName: "PoE 2 Capture",
-    game: "poe2",
-    label: "PoE 2",
-  },
-  {
-    activeCaptureRowName: "Default PoE 1 Profile",
-    captureName: "Boss PoE 1 Capture",
-    existingCaptureId: "capture-profile-poe1",
-    existingCaptureName: "PoE 1 Capture",
-    game: "poe1",
-    label: "PoE 1",
-  },
-];
-
-function getProfilePanel(pageOrLocator: Page | Locator, name: string): Locator {
-  return pageOrLocator
-    .getByRole("heading", { exact: true, name })
-    .locator("xpath=ancestor::section[1]");
-}
-
-function getProfileRow(panel: Locator, name: string): Locator {
-  return panel
-    .getByRole("button", { exact: true, name })
-    .locator("xpath=ancestor::div[1]");
-}
-
-async function getCreatedCaptureProfileId(
-  page: Page,
-  name: string,
-): Promise<string> {
-  await expect
-    .poll(async () => {
-      const calls = await getDashboardE2ECalls(page);
-
-      return (
-        calls.captureProfileCreates.find((profile) => profile.name === name)
-          ?.id ?? null
-      );
-    })
-    .not.toBeNull();
-
-  const calls = await getDashboardE2ECalls(page);
-  const createdProfile = calls.captureProfileCreates.find(
-    (profile) => profile.name === name,
-  );
-  if (!createdProfile) {
-    throw new Error(`Expected capture profile "${name}" to be created`);
-  }
-
-  return createdProfile.id;
-}
 
 async function unlockCaptureProfile(page: Page): Promise<void> {
   const settingsPanel = page.locator('[data-onboarding="capture-settings"]');
@@ -163,6 +97,30 @@ async function flushDashboardAsyncWork(page: Page): Promise<void> {
 
 test.afterEach(async ({ page }) => {
   await expectNoUnexpectedDashboardBridgeCalls(page);
+});
+
+test("creates and deletes custom capture profiles from Data & Storage", async ({
+  page,
+}) => {
+  await setupDashboardE2E(page, {
+    initialHash: "/#/settings?tab=data-storage",
+    skipDashboardShellChecks: true,
+  });
+  const panel = page
+    .getByRole("heading", { name: "Capture Profiles", exact: true })
+    .locator("..")
+    .locator("..");
+  await panel.getByLabel("Capture profile name").fill("Custom audit capture");
+  await panel.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(
+    panel.getByRole("button", { name: "Custom audit capture", exact: true }),
+  ).toBeVisible();
+  await panel
+    .getByRole("button", { name: "Delete Custom audit capture", exact: true })
+    .click();
+  await expect(
+    panel.getByRole("button", { name: "Custom audit capture", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("covers capture profile game switching, source sync, field persistence, and locking", async ({
@@ -381,105 +339,26 @@ test("covers capture profile game switching, source sync, field persistence, and
   );
 });
 
-for (const profileCase of settingsProfileCases) {
-  test(`covers ${profileCase.label} settings capture profile management`, async ({
-    page,
-  }) => {
-    await setupDashboardE2E(page, { activeGame: profileCase.game });
-    await page.goto("/#/settings?tab=profiles");
-    await expect(
-      page.getByRole("heading", { exact: true, name: "Settings" }),
-    ).toBeVisible();
-
-    const captureProfilesPanel = getProfilePanel(page, "Capture Profiles");
-    await expect(
-      captureProfilesPanel.getByText("Default PoE 1 Profile"),
-    ).toBeVisible();
-    await expect(captureProfilesPanel.getByText("PoE 1 Capture")).toBeVisible();
-    await expect(
-      captureProfilesPanel.getByText("Default PoE 2 Profile"),
-    ).toBeVisible();
-    await expect(captureProfilesPanel.getByText("PoE 2 Capture")).toBeVisible();
-    await expect(
-      captureProfilesPanel.getByRole("button", {
-        name: "Delete Default PoE 1 Profile",
-      }),
-    ).toBeDisabled();
-    await expect(
-      captureProfilesPanel.getByRole("button", {
-        name: "Delete Default PoE 2 Profile",
-      }),
-    ).toBeDisabled();
-    await expect(
-      getProfileRow(captureProfilesPanel, profileCase.activeCaptureRowName),
-    ).toHaveClass(/border-primary/);
-
-    await captureProfilesPanel
-      .getByRole("textbox", { name: "Capture profile name" })
-      .fill(profileCase.captureName);
-    await expect(
-      captureProfilesPanel.getByRole("textbox", {
-        name: "Capture profile name",
-      }),
-    ).toHaveValue(profileCase.captureName);
-    await captureProfilesPanel.getByRole("button", { name: "Add" }).click();
-    const createdCaptureProfileId = await getCreatedCaptureProfileId(
-      page,
-      profileCase.captureName,
-    );
-    await expect(
-      getProfileRow(captureProfilesPanel, profileCase.captureName),
-    ).toHaveClass(/border-primary/);
-    await expect
-      .poll(async () => {
-        const calls = await getDashboardE2ECalls(page);
-
-        return calls.captureProfileCreates;
-      })
-      .toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            game: profileCase.game,
-            name: profileCase.captureName,
-          }),
-        ]),
-      );
-
-    await captureProfilesPanel
-      .getByRole("button", {
-        exact: true,
-        name: profileCase.existingCaptureName,
-      })
-      .click();
-    await captureProfilesPanel
-      .getByRole("button", { exact: true, name: profileCase.captureName })
-      .click();
-    await expect
-      .poll(async () => {
-        const calls = await getDashboardE2ECalls(page);
-
-        return calls.settingsUpdates;
-      })
-      .toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            selectedCaptureProfileId: profileCase.existingCaptureId,
-          }),
-          expect.objectContaining({
-            selectedCaptureProfileId: createdCaptureProfileId,
-          }),
-        ]),
-      );
-
-    await captureProfilesPanel
-      .getByRole("button", { name: `Delete ${profileCase.captureName}` })
-      .click();
-    await expect
-      .poll(async () => {
-        const calls = await getDashboardE2ECalls(page);
-
-        return calls.captureProfileDeletes;
-      })
-      .toEqual(expect.arrayContaining([createdCaptureProfileId]));
-  });
-}
+test("removes the Profiles settings tab and keeps transfer in Aura Manager actions", async ({
+  page,
+}) => {
+  await setupDashboardE2E(page);
+  await page.goto("/#/settings?tab=profiles");
+  await expect(
+    page.getByRole("heading", { exact: true, name: "Settings" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "Profiles", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Profile Export / Import" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Aura Manager", exact: true }).click();
+  await page.getByText("Profile actions", { exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Export profiles", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Import profiles", exact: true }),
+  ).toBeVisible();
+});

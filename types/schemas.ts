@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import {
+  AuraWorkflowsSchema,
+  createDefaultAuraWorkflows,
+} from "./aura-workflows";
 import { gameIds, getCurrentLeague } from "./game-leagues";
 import {
   keybindActionConfigs,
@@ -334,7 +338,6 @@ export type Profile = z.infer<typeof ProfileSchema>;
 
 export const ProfileCreateInputSchema = z.object({
   name: ProfileNameSchema,
-  game: GameIdSchema.nullable().default(null),
 });
 export type ProfileCreateInput = z.input<typeof ProfileCreateInputSchema>;
 
@@ -347,7 +350,6 @@ export type ProfileDuplicateInput = z.infer<typeof ProfileDuplicateInputSchema>;
 export const ProfileUpdateInputSchema = z.object({
   id: z.string().min(1).max(128),
   name: ProfileNameSchema.optional(),
-  game: GameIdSchema.nullable().optional(),
   targetFps: z.number().int().min(1).max(240).optional(),
   captureTarget: CaptureTargetSchema.nullable().optional(),
   cropRegions: z.array(CropRegionSchema).max(256).optional(),
@@ -720,6 +722,7 @@ export const AppSettingsSchema = z.object({
   selectedCaptureProfileId: z.string().min(1).max(128).nullable().default(null),
   selectedCaptureProfileIdsByGame: CaptureProfileSelectionMemorySchema,
   selectedProfileId: z.string().min(1).max(128).nullable().default(null),
+  auraWorkflows: AuraWorkflowsSchema.default(createDefaultAuraWorkflows),
   recordingMaxStorageGb: z
     .number()
     .int()
@@ -916,7 +919,9 @@ export const StateImportPreviewSchema = z.object({
 });
 export type StateImportPreview = z.infer<typeof StateImportPreviewSchema>;
 
-export function createDefaultProfile(input: ProfileCreateInput): Profile {
+export function createDefaultProfile(
+  input: Pick<Profile, "name"> & Partial<Pick<Profile, "game">>,
+): Profile {
   const now = new Date().toISOString();
 
   return {

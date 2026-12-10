@@ -14,7 +14,7 @@ import type { ShowAuraOverlayOptions } from "~/main/modules/overlay-windows/Over
 import {
   hasRenderableAuraPlacements,
   ProfilesService,
-  resolveProfileForGame,
+  resolveAuraProfile,
 } from "~/main/modules/profiles";
 import { SettingsStoreService } from "~/main/modules/settings-store";
 import { logInfo } from "~/main/utils/app-log";
@@ -54,7 +54,6 @@ class AuraManagerOverlaysService {
   private auraOverlayProfileId: string | undefined;
   private auraOverlayLocked = true;
   private gameRunningActive = false;
-  private runningGame: GameId | null = null;
   private addAuraRequestId = 0;
   private auraOverlayFocused = false;
   private clipPreviewSuspended = false;
@@ -105,14 +104,17 @@ class AuraManagerOverlaysService {
 
     this.gameRunningActive = active;
     if (!active) {
-      this.runningGame = null;
       this.auraWindowSyncGeneration += 1;
       this.closeWindow("game-stopped");
     }
   }
 
+  async switchRequestedProfile(profileId: string): Promise<void> {
+    if (!this.auraOverlayRequested) return;
+    await this.show(profileId);
+  }
+
   setRunningGame(game: GameId | null): void {
-    this.runningGame = game;
     this.setGameRunningActive(game !== null);
   }
 
@@ -499,10 +501,9 @@ class AuraManagerOverlaysService {
   }
 
   private resolveProfile(profileId?: string): Profile | null {
-    return resolveProfileForGame(
+    return resolveAuraProfile(
       ProfilesService.getInstance().list(),
-      profileId,
-      this.runningGame ?? SettingsStoreService.getInstance().get().activeGame,
+      profileId ?? SettingsStoreService.getInstance().get().selectedProfileId,
     );
   }
 }

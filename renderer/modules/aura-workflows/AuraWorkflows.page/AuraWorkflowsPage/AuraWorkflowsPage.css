@@ -1,0 +1,135 @@
+
+  .aura-workflows {
+    --aw-base: oklch(14.7% .004 49.25); --aw-surface: oklch(21.6% .006 56.043);
+    --aw-field: oklch(26.8% .007 34.298); --aw-text: oklch(95.4% .038 75.164);
+    --aw-muted: oklch(75% .018 75.164); --aw-line: oklch(43% .014 56.043);
+    --aw-focus: oklch(83.7% .128 66.29); --aw-error: oklch(77% .12 26.899);
+    --aw-selected: var(--aw-text);
+    --aw-when-surface: oklch(29% .07 38); --aw-when-border: oklch(53% .11 38);
+    --aw-is-surface: oklch(28% .04 245); --aw-is-border: oklch(48% .055 245);
+    --aw-use-surface: oklch(28% .04 325); --aw-use-border: oklch(48% .055 325);
+    --aw-preview-surface: oklch(26% .018 95); --aw-preview-border: oklch(48% .025 95);
+    --aw-when-text: oklch(80% .105 38); --aw-is-text: oklch(83% .065 245); --aw-use-text: oklch(83% .065 325);
+    --aw-condition-text: var(--aw-when-text);
+    --aw-clear: transparent; --aw-font: "Segoe UI", ui-sans-serif, sans-serif; --aw-display: "Fontin", Georgia, serif;
+    width: 100%; min-width: 0; color-scheme: dark; color: var(--aw-text); font: 13px/1.5 var(--aw-font);
+  }
+  .aura-workflows * { box-sizing: border-box; }
+  .aura-workflows h2, .aura-workflows h3, .aura-workflows p { margin: 0; }
+  .aura-workflows h2 { font: 23px/1.25 var(--aw-display); overflow-wrap: anywhere; }
+  .aura-workflows .aw-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--aw-line); }
+  .aura-workflows .aw-small { font-size: 11px; color: var(--aw-muted); }
+  .aura-workflows button, .aura-workflows input, .aura-workflows select { font: inherit; color: var(--aw-text); accent-color: var(--aw-text); }
+  .aura-workflows button { border: 1px solid var(--aw-line); background: var(--aw-field); border-radius: 5px; padding: 6px 11px; min-height: 32px; white-space: nowrap; }
+  .aura-workflows button:not(.aw-preview-text):hover { background: var(--aw-surface); border-color: var(--aw-muted); }
+  .aura-workflows button:not(.aw-preview-text):active { background: var(--aw-base); }
+  .aura-workflows button:disabled { opacity: .4; cursor: default; }
+  .aura-workflows :is(button,input,select):focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 3px; }
+  .aura-workflows input[type=checkbox] { width: 15px; height: 15px; margin: 0; }
+  .aura-workflows .aw-column-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 72px; margin-bottom: 18px; }
+  .aura-workflows .aw-column-head h2 { display:flex; align-items:center; min-height:32px; font:22px/1 var(--aw-display); min-width:0; }
+  .aura-workflows .aw-add-option { display:inline-flex; align-items:center; }
+  .aura-workflows .aw-column-add { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; border:1px solid var(--aw-line); border-radius:5px; background:var(--aw-clear); padding:4px 10px; font-size:12px; line-height:1.5; cursor:pointer; flex-shrink:0; }
+  .aura-workflows .aw-add-option-trigger { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .aura-workflows .aw-add-option-trigger[aria-disabled=true] { opacity:.4; cursor:default; }
+  .aura-workflows .aw-add-option-menu { position:absolute; top:calc(100% + 6px); right:0; left:auto; display:grid; gap:2px; width:max-content; min-width:160px; max-width:min(320px,calc(100vw - 32px)); margin:0; padding:6px; list-style:none; background:var(--aw-base); border:1px solid var(--aw-line); border-radius:8px; box-shadow:0 6px 20px #0006; z-index:20; }
+  .aura-workflows .aw-add-option-row { display:flex; align-items:center; min-width:0; }
+  .aura-workflows .aw-add-option-help { display:inline-flex; flex-shrink:0; align-items:center; justify-content:center; width:14px; height:14px; color:var(--aw-text); }
+  .aura-workflows .aw-add-option-menu .aw-add-option-item { display:flex; flex:1; align-items:center; gap:8px; min-width:0; width:100%; min-height:26px; padding:4px 8px; border:0; border-radius:5px; background:transparent; color:var(--aw-text); text-align:right; font-size:12px; line-height:1.5; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+  .aura-workflows .aw-add-option-label { margin-inline-start:auto; min-width:0; }
+  .aura-workflows .aw-add-option-menu .aw-add-option-item:not([aria-disabled=true]):hover { background:var(--aw-field); }
+  .aura-workflows .aw-add-option-menu .aw-add-option-item[aria-disabled=true] { color:var(--aw-muted); opacity:.65; cursor:default; }
+  .aura-workflows .aw-node { position: relative; width: 100%; padding: 10px; font-size:12px; background: var(--aw-card-surface,var(--aw-surface)); border: 1px solid var(--aw-card-border,var(--aw-line)); border-radius: 6px; min-width: 0; z-index: 2; }
+  .aura-workflows .aw-node[data-option-operator=or] { padding: 8px; border-style: dashed; background: color-mix(in oklch,var(--aw-card-surface) 32%,var(--aw-clear)); }
+  .aura-workflows .aw-node.aw-disabled { --aw-card-surface: var(--aw-surface); --aw-card-border: var(--aw-line); background: var(--aw-surface); }
+  .aura-workflows .aw-node.aw-disabled[data-option-operator=or] { background: color-mix(in oklch,var(--aw-surface) 32%,var(--aw-clear)); }
+  .aura-workflows .aw-alternative { padding: 7px; border: 1px solid var(--aw-card-border); border-radius: 5px; background: var(--aw-card-surface); }
+  .aura-workflows .aw-or-divider { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--aw-muted); font-size: 11px; font-weight: 500; }
+  .aura-workflows .aw-or-divider::before, .aura-workflows .aw-or-divider::after { content: ''; flex: 1; height: 1px; background: var(--aw-card-border); }
+  .aura-workflows .aw-node.aw-related { --aw-highlight: var(--aw-selected); border-color: var(--aw-selected); }
+  .aura-workflows .aw-node.aw-related { box-shadow: 0 0 0 1px color-mix(in oklch,var(--aw-highlight) 45%,var(--aw-clear)), 0 0 16px color-mix(in oklch,var(--aw-highlight) 20%,var(--aw-clear)); }
+  .aura-workflows .aw-node.aw-selected { box-shadow: 0 0 0 1px var(--aw-selected), 0 0 22px color-mix(in oklch,var(--aw-selected) 28%,var(--aw-clear)); }
+  .aura-workflows .aw-node.aw-related .aw-alternative { border-color: var(--aw-highlight); box-shadow: 0 0 10px color-mix(in oklch,var(--aw-highlight) 14%,var(--aw-clear)); }
+  .aura-workflows .aw-node.aw-related .aw-port::after { background: var(--aw-selected); }
+  .aura-workflows .aw-node-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 7px; color: var(--aw-muted); font-size: 11px; }
+  .aura-workflows .aw-grip { user-select:none; cursor:grab; flex:1; display:flex; align-items:center; min-height:24px; padding:0; border:0; border-radius:0; text-align:left; font-size:11px; color:var(--aw-muted); background:transparent; touch-action:none; white-space:normal; }
+  .aura-workflows .aw-grip:active { cursor: grabbing; }
+  .aura-workflows .aw-mini { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; min-height:24px; min-width:24px; padding:0; line-height:1; cursor:pointer; flex-shrink:0; background:var(--aw-clear); border-color:var(--aw-clear); }
+  .aura-workflows input[type=number] { width: 100%; min-width: 0; height: 32px; padding: 4px 5px; border: 1px solid var(--aw-line); border-radius: 4px; background: var(--aw-base); }
+  .aura-workflows .aw-resolution { display: grid; grid-template-columns: minmax(0,1fr) 12px minmax(0,1fr); align-items: center; gap: 3px; }
+  .aura-workflows .aw-resolution span { text-align: center; color: var(--aw-muted); }
+  .aura-workflows .aw-port { position: absolute; top: calc(50% - 13px); padding: 0; width: 26px; height: 26px; min-height: 26px; border: 0; background: var(--aw-clear); z-index: 3; }
+  .aura-workflows .aw-port::after { content: ''; position: absolute; width: 8px; height: 8px; left: 9px; top: 9px; border-radius: 50%; background: var(--aw-muted); border: 1px solid var(--aw-base); }
+  .aura-workflows .aw-port:hover { background: var(--aw-clear); }
+  .aura-workflows .aw-port:hover::after, .aura-workflows .aw-port[aria-pressed=true]::after { background: var(--aw-focus); }
+  .aura-workflows .aw-port-in { left: -14px; } .aura-workflows .aw-port-out { right: -14px; }
+  .aura-workflows .aw-node[data-rule-node] { border-top-right-radius: 0; }
+  .aura-workflows .aw-rule-enabled { position: absolute; top: -32px; right: -1px; min-height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; background: var(--aw-card-surface); border: 1px solid; border-color: inherit; border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--aw-text); font-size: 12px; }
+  .aura-workflows .aw-rule-enabled::after { content: ''; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; background: var(--aw-card-surface); }
+  .aura-workflows .aw-node.aw-related .aw-rule-enabled { box-shadow: 0 0 0 1px color-mix(in oklch,var(--aw-highlight) 45%,var(--aw-clear)), 0 -4px 12px color-mix(in oklch,var(--aw-highlight) 18%,var(--aw-clear)); }
+  .aura-workflows .aw-node.aw-selected .aw-rule-enabled { box-shadow: 0 0 0 1px var(--aw-selected), 0 -4px 12px color-mix(in oklch,var(--aw-selected) 28%,var(--aw-clear)); }
+  .aura-workflows .aw-rule-hint { font-size: 11px; color: var(--aw-muted); margin-top: 8px; }
+  .aura-workflows .aw-wire { fill: none; stroke: var(--aw-line); stroke-width: 1.5; }
+  .aura-workflows .aw-wire.aw-wire-selected { stroke: var(--aw-selected); stroke-width: 2; }
+  @keyframes aw-flow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -22; } }
+  .aura-workflows .aw-preview-card { text-align: left; white-space: normal; line-height: 2.1; overflow-wrap: anywhere; }
+  .aura-workflows .aw-preview-chip { display: inline-block; max-width: 100%; padding: 2px 7px; border: 1px solid; border-radius: 4px; color: var(--aw-text); font-size: 12px; line-height: 1.45; vertical-align: baseline; overflow-wrap: anywhere; }
+  .aura-workflows .aw-preview-chip-profile { background: var(--aw-use-surface); border-color: var(--aw-use-border); color: var(--aw-use-text); }
+  .aura-workflows .aw-preview-chip-value { background: var(--aw-is-surface); border-color: var(--aw-is-border); color: var(--aw-is-text); }
+  .aura-workflows .aw-preview-condition { color: var(--aw-condition-text); font-weight: 500; }
+  .aura-workflows .aw-preview-profile-label { color: var(--aw-use-text); font-weight: 500; }
+  .aura-workflows .aw-node.aw-disabled .aw-preview-chip { background: var(--aw-field); border-color: var(--aw-line); color: var(--aw-muted); }
+  .aura-workflows .aw-node.aw-disabled :is(.aw-preview-condition,.aw-preview-profile-label) { color: var(--aw-muted); }
+  .aura-workflows .aw-segment { position: absolute; transform: translate(-50%,-50%); pointer-events: auto; display: flex; flex-direction: column; width: 54px; padding: 3px; gap: 3px; background: var(--aw-base); border: 1px solid var(--aw-line); border-radius: 7px; }
+  .aura-workflows .aw-segment button { min-height: 29px; padding: 4px 6px; border: 0; background: var(--aw-clear); border-radius: 4px; font-size: 11px; font-weight: 500; color: var(--aw-muted); }
+  .aura-workflows .aw-segment button[aria-pressed=true] { background: var(--aw-text); color: var(--aw-base); }
+  .aura-workflows .aw-segment button:hover { background: var(--aw-field); color: var(--aw-text); }
+  .aura-workflows .aw-segment button:focus-visible { outline-offset: -2px; }
+  .aura-workflows .aw-segment.aw-related { border-color: var(--aw-selected); }
+  .aura-workflows .aw-option-field + .aw-option-field { margin-top: 12px; }
+  .aura-workflows .aw-option-label { display: block; color: var(--aw-muted); font-size: 11px; margin-bottom: 5px; }
+  .aura-workflows .aw-group-hint { color: var(--aw-muted); font-size: 11px; margin-top: 10px; }
+  .aura-workflows .aw-fallback { width:auto; display:grid; grid-template-columns:auto minmax(160px,220px); align-items:center; gap:10px; padding:0; border:0; font-size:12px; }
+  .aura-workflows .aw-status { font-size: 12px; color: var(--aw-muted); flex: 1; min-width: 130px; }
+  .aura-workflows .aw-error { color: var(--aw-error); }
+  @media(pointer:coarse) {
+    .aura-workflows button { min-height: 44px; }
+    .aura-workflows .aw-mini { min-height: 28px; min-width: 28px; }
+    .aura-workflows .aw-port { min-height: 26px; }
+    .aura-workflows select, .aura-workflows input[type=number] { font-size: 16px; height: 36px; }
+  }
+
+.aura-workflows { display:flex; flex:1; flex-direction:column; min-height:0; border:1px solid var(--aw-line); border-radius:8px; overflow:hidden; padding:0; margin:0; background:var(--aw-base); }
+.aura-workflows .aw-canvas { position:relative; flex:1; overflow:hidden; min-height:300px; }
+.aura-workflows .aw-node-use .aw-grip { color:var(--aw-text); font-weight:600; }
+.aura-workflows :is(.aw-node-when,.aw-node-is) :is(.aw-node-head,.aw-grip,.aw-option-label) { color:var(--aw-text); }
+.aura-workflows .aw-preview-text, .aura-workflows .aw-preview-text:hover, .aura-workflows .aw-preview-text:active { display:block; width:100%; padding:0; min-height:0; border:0; border-radius:0; box-shadow:none; background:transparent; text-align:left; white-space:normal; line-height:2.1; }
+.aura-workflows .aw-preview-card { padding:10px; }
+.aura-workflows .aw-loading { padding:24px; display:flex; gap:16px; align-items:center; }
+.aura-workflows .aw-wire-selected { filter:drop-shadow(0 0 3px color-mix(in oklch,var(--aw-selected) 30%,transparent)); }
+
+.aura-workflows .aw-node-when { --aw-card-surface:var(--aw-when-surface); --aw-card-border:var(--aw-when-border); }
+.aura-workflows .aw-node-is { --aw-card-surface:var(--aw-is-surface); --aw-card-border:var(--aw-is-border); }
+.aura-workflows .aw-node-use { --aw-card-surface:var(--aw-use-surface); --aw-card-border:var(--aw-use-border); }
+.aura-workflows .aw-node-preview { --aw-card-surface:var(--aw-preview-surface); --aw-card-border:var(--aw-preview-border); }
+.aura-workflows .aw-connection-unavailable .aw-port { cursor:not-allowed; }
+.aura-workflows .react-flow { background:var(--aw-base); --xy-edge-stroke:var(--aw-line); --xy-controls-button-background-color:var(--aw-surface); --xy-controls-button-color:var(--aw-text); --xy-controls-button-border-color:var(--aw-line); }
+.aura-workflows .react-flow__handle.aw-port { border:0; transform:none; background:transparent; }
+.aura-workflows .aw-flow-head { position:absolute; top:0; margin:0; pointer-events:auto; }
+.aura-workflows .aw-column-guides { position:absolute; pointer-events:none; }
+.aura-workflows .aw-column-guides i { position:absolute; top:-100000px; height:200000px; border-left:1px dashed color-mix(in oklch,var(--aw-muted) 35%,transparent); }
+.aura-workflows .react-flow__viewport-portal { z-index:5; }
+.aura-workflows .react-flow__edge.aw-wire .react-flow__edge-path { stroke:var(--aw-line); stroke-width:1.5; }
+.aura-workflows .react-flow__edge.aw-wire-selected .react-flow__edge-path { stroke:var(--aw-selected); stroke-width:2; }
+.aura-workflows .react-flow__edge.aw-wire-enabled .react-flow__edge-path { stroke-dasharray:6 5; animation:aw-flow 1.2s linear infinite; }
+.aura-workflows .react-flow__edge.aw-wire-disabled .react-flow__edge-path { stroke-dasharray:none; animation:none; }
+.aura-workflows .react-flow__edge.aw-wire-preview .react-flow__edge-path { stroke-dasharray:none; animation:none; }
+@media(prefers-reduced-motion:reduce) { .aura-workflows .react-flow__edge.aw-wire-enabled .react-flow__edge-path { animation:none; } }
+
+.aura-workflows .react-flow__edge.selected .react-flow__edge-path { stroke:var(--aw-selected); }
+
+.aura-workflows .aw-controls { gap:2px; box-shadow:none; }
+.aura-workflows .aw-controls .react-flow__controls-button { width:28px; height:28px; min-width:28px; min-height:28px; padding:0; cursor:pointer; }
+.aura-workflows .aw-controls .react-flow__controls-button svg { width:14px; height:14px; max-width:14px; max-height:14px; flex-shrink:0; }
+.aura-workflows .aw-controls .react-flow__controls-button .aw-fit-icon { fill:none; }
+@media(pointer:coarse) { .aura-workflows .aw-controls .react-flow__controls-button { width:44px; height:44px; min-width:44px; min-height:44px; } }

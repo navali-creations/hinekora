@@ -8,15 +8,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CaptureProfilesService } from "~/main/modules/capture-profiles";
 import { DatabaseService } from "~/main/modules/database";
+import { WindowName } from "~/main/modules/main-window/MainWindow.types";
 import { ProfilesService } from "~/main/modules/profiles";
 import { RecordingStorageService } from "~/main/modules/recording-storage";
 import { ReplayClipsService } from "~/main/modules/replay-clips";
 import { SettingsStoreService } from "~/main/modules/settings-store";
 import { createReplayClip } from "~/main/test/factories/replayClip";
 import { mockIpcMainHandlers } from "~/main/test/ipc";
+import { registerIpcWindowRole } from "~/main/utils/ipc-window-roles";
+import { createAuraWorkflowsTestFixture } from "~/types/test-fixtures/aura-workflows";
 
 import {
   createDefaultCaptureProfile,
+  createDefaultProfile,
   createDefaultSettings,
   type StateBundle,
 } from "~/types";
@@ -126,6 +130,99 @@ afterEach(() => {
 });
 
 describe("StateTransferService", () => {
+  it("releases a prepared backup when import is canceled through IPC", async () => {
+    const { handlers } = mockIpcMainHandlers();
+    vi.spyOn(fsPromises, "readFile").mockResolvedValue(
+      JSON.stringify(createBundle()),
+    );
+    electronMocks.showOpenDialog.mockResolvedValue({
+      canceled: false,
+      filePaths: [join(directory, "backup.json")],
+    });
+    const service = new StateTransferService();
+    await service.previewImport();
+    handlers.get(StateTransferChannel.CancelImport)!({});
+    expect(await service.importPortable("merge")).toMatchObject({
+      ok: false,
+      error: "No import bundle has been previewed",
+    });
+    const sender = { id: 912 };
+    registerIpcWindowRole(sender, WindowName.AuraOverlay);
+    expect(() =>
+      handlers.get(StateTransferChannel.CancelImport)!({ sender }),
+    ).toThrow("not available from this window");
+  });
+  it("keeps disabled legacy automation disabled through preview and import", async () => {
+    const raw = createBundle({
+      sections: {
+        profiles: [createDefaultProfile({ name: "Legacy", game: "poe2" })],
+      },
+    });
+    const legacy = JSON.parse(JSON.stringify(raw));
+    legacy.sections.settings.auraWorkflows.enabled = false;
+    vi.spyOn(fsPromises, "readFile").mockResolvedValue(JSON.stringify(legacy));
+    electronMocks.showOpenDialog.mockResolvedValue({
+      canceled: false,
+      filePaths: [join(directory, "legacy.json")],
+    });
+    const replace = vi.fn();
+    vi.spyOn(DatabaseService, "getInstance").mockReturnValue(database);
+    vi.spyOn(SettingsStoreService, "getInstance").mockReturnValue({
+      get: createDefaultSettings,
+      replace,
+    } as unknown as SettingsStoreService);
+    vi.spyOn(ProfilesService, "getInstance").mockReturnValue({
+      replaceAll: vi.fn(),
+    } as unknown as ProfilesService);
+    vi.spyOn(CaptureProfilesService, "getInstance").mockReturnValue({
+      replaceAll: vi.fn(),
+    } as unknown as CaptureProfilesService);
+    vi.spyOn(ReplayClipsService, "getInstance").mockReturnValue({
+      replaceAll: vi.fn(),
+    } as unknown as ReplayClipsService);
+    const service = new StateTransferService();
+    await service.previewImport();
+    expect((await service.importPortable("replace")).ok).toBe(true);
+    expect(replace.mock.calls[0]![0].auraWorkflows.rules).toEqual([
+      expect.objectContaining({ enabled: false }),
+    ]);
+  });
+  it.each([true, false])(
+    "preserves local rules when adding a backup (legacy backup: %s)",
+    async (legacy) => {
+      const { workflow, profiles } = createAuraWorkflowsTestFixture();
+      const bundle = createBundle({
+        sections: {
+          profiles,
+          settings: {
+            ...createDefaultSettings(),
+            auraWorkflows: legacy
+              ? createDefaultSettings().auraWorkflows
+              : workflow,
+          },
+        },
+      });
+      const update = vi.fn();
+      vi.spyOn(DatabaseService, "getInstance").mockReturnValue(database);
+      vi.spyOn(SettingsStoreService, "getInstance").mockReturnValue({
+        get: () => ({ ...createDefaultSettings(), auraWorkflows: workflow }),
+        update,
+      } as unknown as SettingsStoreService);
+      vi.spyOn(ProfilesService, "getInstance").mockReturnValue({
+        upsertMany: vi.fn(),
+      } as unknown as ProfilesService);
+      vi.spyOn(CaptureProfilesService, "getInstance").mockReturnValue({
+        upsertMany: vi.fn(),
+      } as unknown as CaptureProfilesService);
+      vi.spyOn(ReplayClipsService, "getInstance").mockReturnValue({
+        upsertMany: vi.fn(),
+      } as unknown as ReplayClipsService);
+      const service = new StateTransferService();
+      setPendingBundle(service, bundle);
+      expect((await service.importPortable("merge")).ok).toBe(true);
+      expect(update.mock.calls[0]![0].auraWorkflows).toEqual(workflow);
+    },
+  );
   it("creates and reuses the singleton instance", () => {
     const singletonAccess = StateTransferService as unknown as {
       instance: StateTransferService | null;
@@ -720,7 +817,7 @@ describe("StateTransferService", () => {
     });
     await expect(
       handlers.get(StateTransferChannel.PreviewImport)?.({}),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ ok: true, preview: null });
     await expect(
       handlers.get(StateTransferChannel.ImportPortable)?.({}, "replace"),
     ).resolves.toEqual({
@@ -735,7 +832,7 @@ describe("StateTransferService", () => {
       error: expect.any(String),
     });
     expect(service).toBeInstanceOf(StateTransferService);
-    expect(handle).toHaveBeenCalledTimes(3);
+    expect(handle).toHaveBeenCalledTimes(4);
   });
 
   it("returns a validation result when IPC preview import fails", async () => {

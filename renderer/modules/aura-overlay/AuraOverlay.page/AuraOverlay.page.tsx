@@ -44,12 +44,7 @@ function AuraOverlayPage() {
   const profile =
     (routeProfileId
       ? profileItems.find((item) => item.id === routeProfileId)
-      : null) ??
-    getSelectedProfile(
-      profileItems,
-      selectedProfileId,
-      auraSettings.activeGame,
-    );
+      : null) ?? getSelectedProfile(profileItems, selectedProfileId);
   const { auraOverlayLocked, lockAuraOverlay, showLockHandoffHint } =
     useAuraOverlayLockState();
 

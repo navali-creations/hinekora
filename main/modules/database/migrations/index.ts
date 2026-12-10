@@ -17,6 +17,7 @@ import { migration_20260723_000000_editor_export_videos } from "./20260723_00000
 import { migration_20260729_000000_editor_export_source_project } from "./20260729_000000_editor_export_source_project";
 import { migration_20260904_000000_media_frame_rates } from "./20260904_000000_media_frame_rates";
 import { migration_20260906_000000_overlay_capture_preference } from "./20260906_000000_overlay_capture_preference";
+import { migration_20261209_000000_aura_profile_workflows } from "./20261209_000000_aura_profile_workflows";
 import type { Migration } from "./Migration.interface";
 
 const migrations: Migration[] = [
@@ -39,6 +40,7 @@ const migrations: Migration[] = [
   migration_20260729_000000_editor_export_source_project,
   migration_20260904_000000_media_frame_rates,
   migration_20260906_000000_overlay_capture_preference,
+  migration_20261209_000000_aura_profile_workflows,
 ];
 
 export type { Migration } from "./Migration.interface";

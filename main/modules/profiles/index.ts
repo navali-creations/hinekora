@@ -10,7 +10,6 @@ export { mapProfileRow } from "./Profiles.mapper";
 export { ProfilesRepository } from "./Profiles.repository";
 export {
   hasRenderableAuraPlacements,
-  isProfileAvailableForGame,
   ProfilesService,
-  resolveProfileForGame,
+  resolveAuraProfile,
 } from "./Profiles.service";

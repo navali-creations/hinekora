@@ -100,7 +100,7 @@ export interface ProfilesSlice {
     error: string | null;
     selectedProfileId: string | null;
     hydrate: () => Promise<void>;
-    create: (name: string, game?: Profile["game"]) => Promise<void>;
+    create: (name: string) => Promise<void>;
     duplicate: (sourceId: string, name: string) => Promise<void>;
     update: (input: ProfileUpdateInput) => Promise<void>;
     updateFromCurrent: (
@@ -282,6 +282,8 @@ export interface ReplayClipsSlice {
 
 export interface StateTransferSlice {
   stateTransfer: {
+    isBusy: boolean;
+    cancelImport: () => Promise<void>;
     preview: StateImportPreview | null;
     lastMessage: string | null;
     exportPortable: () => Promise<void>;

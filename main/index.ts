@@ -6,6 +6,8 @@ import { app, protocol } from "electron";
 
 import { AppService } from "./modules/app";
 import { AppSetupService } from "./modules/app-setup";
+import { AuraWorkflowsService } from "./modules/aura-workflows/AuraWorkflows.service";
+import { AuraWorkflowsTransferService } from "./modules/aura-workflows/AuraWorkflowsTransfer.service";
 import { BookmarksService } from "./modules/bookmarks";
 import { CapturePreviewService } from "./modules/capture-preview";
 import { CaptureProfilesService } from "./modules/capture-profiles";
@@ -214,6 +216,8 @@ async function bootstrap(): Promise<void> {
 
   const overlayWindows = OverlayWindowsService.getInstance();
   logInfo("startup", "Overlay windows initialized");
+  AuraWorkflowsService.getInstance();
+  AuraWorkflowsTransferService.getInstance();
 
   StateTransferService.getInstance();
   logInfo("startup", "State transfer initialized");

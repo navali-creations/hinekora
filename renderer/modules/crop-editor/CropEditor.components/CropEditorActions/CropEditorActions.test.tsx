@@ -1,7 +1,16 @@
-import { act } from "react";
+import { type AnchorHTMLAttributes, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    ...props
+  }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) => (
+    <a href={to} {...props} />
+  ),
+}));
 
 const storeMocks = vi.hoisted(() => ({
   closeProfileActionDialog: vi.fn(),
@@ -11,12 +20,14 @@ const storeMocks = vi.hoisted(() => ({
   useCropEditorShallow: vi.fn(),
   useProfilesShallow: vi.fn(),
   useSettingsSelector: vi.fn(),
+  useStateTransferShallow: vi.fn(),
 }));
 
 vi.mock("~/renderer/store", () => ({
   useCropEditorShallow: storeMocks.useCropEditorShallow,
   useProfilesShallow: storeMocks.useProfilesShallow,
   useSettingsSelector: storeMocks.useSettingsSelector,
+  useStateTransferShallow: storeMocks.useStateTransferShallow,
 }));
 
 import { CropEditorActions } from "./CropEditorActions";
@@ -57,6 +68,9 @@ describe("CropEditorActions", () => {
   beforeEach(() => {
     roots = [];
     vi.clearAllMocks();
+    storeMocks.useStateTransferShallow.mockImplementation((selector) =>
+      selector({ exportPortable: vi.fn(), previewImport: vi.fn() }),
+    );
     storeMocks.flushProfile.mockResolvedValue(undefined);
     storeMocks.useProfilesShallow.mockImplementation((selector) =>
       selector({
@@ -95,9 +109,11 @@ describe("CropEditorActions", () => {
     const html = renderToStaticMarkup(<CropEditorActions />);
 
     expect(html).toContain("Profile actions");
+    expect(html).toContain('href="/profile-workflows"');
+    expect(html).toContain("Profile rules");
     expect(html).toContain("Save changes");
     expect(html).toContain("Add new profile");
-    expect(html).toContain("Edit current profile");
+    expect(html).toContain("Rename profile");
     expect(html).toContain("Duplicate profile");
     expect(html).toContain("Delete current profile");
     expect(html).toContain("Delete all profiles");
@@ -133,11 +149,11 @@ describe("CropEditorActions", () => {
     expect(storeMocks.selectProfile).toHaveBeenCalledWith(secondProfile.id);
   });
 
-  it("opens profile workflows from the menu", () => {
+  it("opens profile rules from the menu", () => {
     const container = renderActions();
 
     act(() => getButton(container, "Add new profile").click());
-    act(() => getButton(container, "Edit current profile").click());
+    act(() => getButton(container, "Rename profile").click());
     act(() => getButton(container, "Duplicate profile").click());
     act(() => getButton(container, "Delete current profile").click());
     act(() => getButton(container, "Delete all profiles").click());

@@ -37,6 +37,7 @@
     "@repere/react": "0.3.3",
     "@sentry/electron": "^8.5.0",
     "@tanstack/react-table": "^9.3.1",
+    "@xyflow/react": "^13.0.3",
     "immer": "^11.2.14",
     "kysely": "^0.29.9",
     "motion": "^15.0.1",

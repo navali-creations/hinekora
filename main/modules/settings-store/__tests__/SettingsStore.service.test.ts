@@ -6,6 +6,7 @@ import {
   clearIpcWindowRolesForTests,
   registerIpcWindowRole,
 } from "~/main/utils/ipc-window-roles";
+import { createAuraWorkflowsTestFixture } from "~/types/test-fixtures/aura-workflows";
 
 import {
   type AppSettings,
@@ -39,6 +40,17 @@ vi.mock("electron", () => ({
 }));
 
 describe("SettingsStoreService", () => {
+  it("persists workflow graphs and rejects invalid category links without replacing saved rules", () => {
+    DatabaseService.getInstance(":memory:");
+    const service = new SettingsStoreService();
+    const { workflow } = createAuraWorkflowsTestFixture();
+    service.update({ auraWorkflows: workflow });
+    expect(new SettingsStoreService().get().auraWorkflows).toEqual(workflow);
+    const invalid = structuredClone(workflow);
+    invalid.options[0]!.conditions[0]!.whenId = "when-resolution";
+    expect(() => service.update({ auraWorkflows: invalid })).toThrow();
+    expect(service.get().auraWorkflows).toEqual(workflow);
+  });
   afterEach(() => {
     clearIpcWindowRolesForTests();
     electronMocks.getAllWindows.mockReset();

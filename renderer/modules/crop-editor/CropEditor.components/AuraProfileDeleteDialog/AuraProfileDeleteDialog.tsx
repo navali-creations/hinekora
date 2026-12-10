@@ -3,11 +3,7 @@ import { FiAlertTriangle, FiTrash2 } from "react-icons/fi";
 
 import { Modal, type ModalHandle } from "~/renderer/components/Modal/Modal";
 import { getSelectedProfile } from "~/renderer/modules/crop-editor/CropEditor.utils/CropEditor.utils";
-import {
-  useCropEditorShallow,
-  useProfilesShallow,
-  useSettingsSelector,
-} from "~/renderer/store";
+import { useCropEditorShallow, useProfilesShallow } from "~/renderer/store";
 
 function AuraProfileDeleteDialog() {
   const modalRef = useRef<ModalHandle>(null);
@@ -25,14 +21,7 @@ function AuraProfileDeleteDialog() {
       profileItems: profiles.items,
       selectedProfileId: profiles.selectedProfileId,
     }));
-  const activeGame = useSettingsSelector(
-    (settings) => settings.value?.activeGame ?? "poe1",
-  );
-  const profile = getSelectedProfile(
-    profileItems,
-    selectedProfileId,
-    activeGame,
-  );
+  const profile = getSelectedProfile(profileItems, selectedProfileId);
   const isDeleteAll = profileActionDialog === "delete-all";
 
   useEffect(() => {

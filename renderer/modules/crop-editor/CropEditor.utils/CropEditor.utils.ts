@@ -1,4 +1,4 @@
-import { resolveActiveGameProfile } from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
+import { resolveAuraProfile } from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
 
 import {
   AuraPointPlacementSettings,
@@ -6,7 +6,6 @@ import {
   type CropRegionArc,
   type CropRegionPoint,
   createCoordinateReferenceDimensions,
-  type GameId,
   type OverlayPlacement,
   type Profile,
 } from "~/types";
@@ -164,9 +163,8 @@ export function resolveSelectionPlacementViewport(
 export function getSelectedProfile(
   profiles: Profile[],
   selectedProfileId: string | null,
-  activeGame: GameId,
 ): Profile | null {
-  return resolveActiveGameProfile(profiles, selectedProfileId, activeGame);
+  return resolveAuraProfile(profiles, selectedProfileId);
 }
 
 export function resolveActiveAuraCropRegionId(

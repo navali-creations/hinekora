@@ -51,6 +51,15 @@ export const createSettingsSlice: BoundStoreStateCreator<SettingsSlice> = (
           const changeVersion = settingsChangeVersion;
           set((state) => {
             state.settings.value = value;
+            if (
+              previousValue?.selectedProfileId !== value.selectedProfileId &&
+              value.selectedProfileId &&
+              state.profiles?.items.some(
+                (profile) => profile.id === value.selectedProfileId,
+              )
+            ) {
+              state.profiles.selectedProfileId = value.selectedProfileId;
+            }
           });
           void syncSelectedCaptureProfileFromSettingsUpdate(
             captureSettingsUpdate,

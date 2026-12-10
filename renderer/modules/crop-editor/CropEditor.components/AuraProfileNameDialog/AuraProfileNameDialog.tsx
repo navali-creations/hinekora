@@ -2,21 +2,15 @@ import {
   type ChangeEvent,
   type FormEvent,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 
 import { Modal, type ModalHandle } from "~/renderer/components/Modal/Modal";
 import { getSelectedProfile } from "~/renderer/modules/crop-editor/CropEditor.utils/CropEditor.utils";
-import { getProfilesForGame } from "~/renderer/modules/profiles/Profiles.utils/Profiles.utils";
-import {
-  useCropEditorShallow,
-  useProfilesShallow,
-  useSettingsSelector,
-} from "~/renderer/store";
+import { useCropEditorShallow, useProfilesShallow } from "~/renderer/store";
 
-import { AuraProfileNameSettings, type Profile } from "~/types";
+import { AuraProfileNameSettings } from "~/types";
 
 function AuraProfileNameDialog() {
   const modalRef = useRef<ModalHandle>(null);
@@ -40,22 +34,10 @@ function AuraProfileNameDialog() {
     selectedProfileId: profiles.selectedProfileId,
     updateProfile: profiles.update,
   }));
-  const activeGame = useSettingsSelector(
-    (settings) => settings.value?.activeGame ?? "poe1",
-  );
-  const activeGameProfiles = useMemo(
-    () => getProfilesForGame(profileItems, activeGame),
-    [activeGame, profileItems],
-  );
-  const profile = getSelectedProfile(
-    profileItems,
-    selectedProfileId,
-    activeGame,
-  );
+  const auraProfiles = profileItems;
+  const profile = getSelectedProfile(profileItems, selectedProfileId);
   const isDuplicateMode = profileActionDialog === "duplicate";
-  const isGameScopeEditable =
-    profileActionDialog === "create" || profileActionDialog === "edit";
-  const initialSourceProfile = profile ?? activeGameProfiles[0] ?? null;
+  const initialSourceProfile = profile ?? auraProfiles[0] ?? null;
   const [name, setName] = useState(() => {
     if (profileActionDialog === "create") {
       return "New Aura Profile";
@@ -74,14 +56,11 @@ function AuraProfileNameDialog() {
   const [sourceProfileId, setSourceProfileId] = useState(
     initialSourceProfile?.id ?? "",
   );
-  const [game, setGame] = useState<Profile["game"]>(() =>
-    profileActionDialog === "edit" ? (profile?.game ?? null) : null,
-  );
   const dialogTitle =
     profileActionDialog === "create"
       ? "Add new profile"
       : profileActionDialog === "edit"
-        ? "Edit current profile"
+        ? "Rename profile"
         : "Duplicate profile";
 
   useEffect(() => {
@@ -93,17 +72,13 @@ function AuraProfileNameDialog() {
   };
   const handleSourceProfileChange = (event: ChangeEvent<HTMLSelectElement>) => {
     const nextSourceId = event.currentTarget.value;
-    const source = activeGameProfiles.find((item) => item.id === nextSourceId);
+    const source = auraProfiles.find((item) => item.id === nextSourceId);
     setSourceProfileId(nextSourceId);
     if (source) {
       setName(
         `${source.name} Copy`.slice(0, AuraProfileNameSettings.maxLength),
       );
     }
-  };
-  const handleGameScopeChange = (event: ChangeEvent<HTMLSelectElement>) => {
-    const value = event.currentTarget.value;
-    setGame(value === "poe1" || value === "poe2" ? value : null);
   };
   const handleClose = () => {
     if (!isSaving) {
@@ -121,9 +96,9 @@ function AuraProfileNameDialog() {
     setIsSaving(true);
     try {
       if (profileActionDialog === "create") {
-        await createProfile(trimmedName, game);
+        await createProfile(trimmedName);
       } else if (profileActionDialog === "edit" && profile) {
-        await updateProfile({ id: profile.id, game, name: trimmedName });
+        await updateProfile({ id: profile.id, name: trimmedName });
       } else if (profileActionDialog === "duplicate" && sourceProfileId) {
         await duplicateProfile(sourceProfileId, trimmedName);
       }
@@ -170,28 +145,11 @@ function AuraProfileNameDialog() {
                 value={sourceProfileId}
                 onChange={handleSourceProfileChange}
               >
-                {activeGameProfiles.map((item) => (
+                {auraProfiles.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>
                 ))}
-              </select>
-            </label>
-          )}
-          {isGameScopeEditable && (
-            <label className="form-control gap-1">
-              <span className="label-text text-base-content/70 text-xs">
-                Game availability
-              </span>
-              <select
-                className="select select-bordered select-sm"
-                disabled={isSaving}
-                value={game ?? "all"}
-                onChange={handleGameScopeChange}
-              >
-                <option value="all">Both games</option>
-                <option value="poe1">Path of Exile 1</option>
-                <option value="poe2">Path of Exile 2</option>
               </select>
             </label>
           )}
