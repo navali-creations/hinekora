@@ -192,20 +192,14 @@ function conditionMatches(
   option: AuraWorkflowOption,
   context: AuraWorkflowContext,
 ): boolean {
-  if (!condition.whenId) return false;
   if (option.type === "game") return condition.game === context.game;
   if (!context.source || context.source.available === false) return false;
   if (option.type === "source")
-    return (
-      !!condition.source &&
-      workflowSourceMatches(context.source, condition.source)
-    );
+    return workflowSourceMatches(context.source, condition.source!);
   // Window source listings currently report the containing display's size, not
   // the window capture size. Do not treat that estimate as a resolution match.
   return (
     context.source.kind === "screen" &&
-    !!condition.width &&
-    !!condition.height &&
     context.source.width === condition.width &&
     context.source.height === condition.height
   );
@@ -246,11 +240,10 @@ export function resolveAuraWorkflowProfile(
     )
       continue;
     const matches = groups.map((group) => {
-      if (!group) return false;
-      const results = group.conditions.map((condition) =>
-        conditionMatches(condition, group, context),
+      const results = group!.conditions.map((condition) =>
+        conditionMatches(condition, group!, context),
       );
-      return group.operator === "and"
+      return group!.operator === "and"
         ? results.every(Boolean)
         : results.some(Boolean);
     });

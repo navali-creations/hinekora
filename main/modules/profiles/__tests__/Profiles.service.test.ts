@@ -23,6 +23,24 @@ vi.mock("electron", () => ({
 }));
 
 describe("ProfilesService", () => {
+  it("selects the PoE 2 starter profile without replacing an explicitly saved empty workflow", () => {
+    DatabaseService.getInstance(":memory:");
+    electronMocks.getAllWindows.mockReturnValue([]);
+    const settings = SettingsStoreService.getInstance();
+    settings.update({
+      activeGame: "poe2",
+      auraWorkflows: {
+        fallbackProfileId: null,
+        whens: [],
+        options: [],
+        rules: [],
+      },
+    });
+    const profile = new ProfilesService().ensureDefaultProfile();
+    expect(profile.name).toBe("PoE 2");
+    expect(settings.get().selectedProfileId).toBe(profile.id);
+    expect(settings.get().auraWorkflows.rules).toEqual([]);
+  });
   afterEach(() => {
     electronMocks.getAllWindows.mockReset();
     clearIpcWindowRolesForTests();

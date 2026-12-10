@@ -4,6 +4,7 @@ import { createCaptureProfileTestFixture } from "~/renderer/modules/capture-prof
 import { createManagedRecorderStatusTestFixture as createManagedRecorderStatus } from "~/renderer/modules/managed-recorder/ManagedRecorder.test-utils";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import {
   type AppSettings,
@@ -80,6 +81,29 @@ function createDeferred<T>() {
 }
 
 describe("Settings slice", () => {
+  it("rolls back a failed preference set before hydration and tolerates cleared settings during a request", async () => {
+    const store = createTestStore();
+    updateSettings.mockRejectedValueOnce(new Error("offline"));
+    expect(
+      await store
+        .getState()
+        .settings.updatePreference("recordingMaxStorageGb", 10),
+    ).toBe(false);
+    expect(store.getState().settings.value).not.toHaveProperty(
+      "recordingMaxStorageGb",
+    );
+    const pending = deferred<AppSettings>();
+    updateSettings.mockReturnValueOnce(pending.promise);
+    const update = store
+      .getState()
+      .settings.updatePreference("recordingMaxStorageGb", 20);
+    store.setState((state) => ({
+      settings: { ...state.settings, value: null },
+    }));
+    pending.reject(new Error("offline"));
+    expect(await update).toBe(false);
+    expect(store.getState().settings.value).toBeNull();
+  });
   const updateCaptureProfile = vi.fn();
   const getSettings = vi.fn();
   const onSettingsChanged = vi.fn();

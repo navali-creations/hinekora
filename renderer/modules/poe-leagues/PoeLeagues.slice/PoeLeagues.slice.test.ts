@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PoeLeaguesChangedEvent } from "~/main/modules/poe-leagues";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import type { PoeLeague } from "~/types";
 import { createPoeLeaguesSlice } from "./PoeLeagues.slice";
@@ -105,6 +106,67 @@ describe("PoeLeagues slice", () => {
       lastSyncedAt: "2026-07-11T00:00:00.000Z",
     });
   });
+  it("reports malformed, failed, and non-Error status or identity responses", async () => {
+    const store = createTestStore();
+    for (const response of [null, { ok: false, error: "status failed" }]) {
+      status.mockResolvedValueOnce(response);
+      await store.getState().poeLeagues.hydrate();
+      expect(store.getState().poeLeagues.errors.poe1).toBe(
+        response
+          ? "status failed"
+          : "League catalog returned an invalid status.",
+      );
+    }
+    list.mockRejectedValueOnce("unknown");
+    await store.getState().poeLeagues.hydrate();
+    expect(store.getState().poeLeagues.errors.poe1).toBe(
+      "Could not load league catalog.",
+    );
+    userId.mockRejectedValueOnce("unknown");
+    await store.getState().poeLeagues.loadSessionUserId();
+    expect(store.getState().poeLeagues.sessionUserIdError).toBe(
+      "Could not load the session identity.",
+    );
+    store.getState().poeLeagues.startListening();
+    changedListener?.({
+      game: "poe1",
+      leagues: remotePoe1Leagues,
+      status: {
+        error: "cached warning",
+        isFetching: false,
+        lastSyncedAt: null,
+        provider: "test",
+      },
+    });
+    expect(store.getState().poeLeagues.errors.poe1).toBe("cached warning");
+  });
+  it.each([false, true])(
+    "keeps a catalog event when an obsolete list request settles: %s",
+    async (reject) => {
+      const store = createTestStore();
+      store.getState().poeLeagues.startListening();
+      const stale = deferred<PoeLeague[]>();
+      list.mockReturnValueOnce(stale.promise);
+      const pending = store.getState().poeLeagues.hydrate();
+      changedListener?.({
+        game: "poe1",
+        leagues: remotePoe1Leagues,
+        status: {
+          error: null,
+          isFetching: false,
+          lastSyncedAt: null,
+          provider: "test",
+        },
+      });
+      if (reject) stale.reject(new Error("obsolete"));
+      else stale.resolve([]);
+      await pending;
+      expect(store.getState().poeLeagues.byGame.poe1).toEqual(
+        remotePoe1Leagues,
+      );
+      expect(store.getState().poeLeagues.errors.poe1).toBeUndefined();
+    },
+  );
 
   it("deduplicates concurrent hydrate requests", async () => {
     const store = createTestStore();

@@ -153,14 +153,7 @@ const createCaptureGuideSlice: BoundStoreStateCreator<CaptureGuideSlice> = (
           for (const configuration of pendingConfigurations) {
             state.captureGuide.pendingKeys[configuration.key] = true;
             delete state.captureGuide.errorsByKey[configuration.key];
-            if (
-              !isMatchingEstimate(
-                state.captureGuide.estimatesByKey[configuration.key],
-                configuration,
-              )
-            ) {
-              delete state.captureGuide.estimatesByKey[configuration.key];
-            }
+            delete state.captureGuide.estimatesByKey[configuration.key];
           }
         });
 

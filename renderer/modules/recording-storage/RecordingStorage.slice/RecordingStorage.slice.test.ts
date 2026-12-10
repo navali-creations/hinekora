@@ -7,6 +7,7 @@ import type {
 } from "~/main/modules/recording-storage/RecordingStorage.dto";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { createRecordingStorageSlice } from "./RecordingStorage.slice";
 
@@ -65,6 +66,44 @@ function createTestStore() {
 }
 
 describe("RecordingStorage slice", () => {
+  it("keeps current library state when an older request fails", async () => {
+    const store = createTestStore();
+    const stale = deferred<RunRecordingLibraryPage>();
+    listRecordingLibrary.mockReturnValueOnce(stale.promise);
+    const pending = store
+      .getState()
+      .recordingStorage.refreshRecordings({ game: "poe1" });
+    await store.getState().recordingStorage.refreshRecordings({ game: "poe2" });
+    stale.reject(new Error("obsolete"));
+    await pending;
+    expect(store.getState().recordingStorage).toMatchObject({
+      error: null,
+      recordingsQuery: { game: "poe2" },
+    });
+  });
+  it("refreshes disk details only when export size or truncation differs", () => {
+    const store = createTestStore();
+    const fetchStorageInfo = vi.fn();
+    store.setState({
+      storage: {
+        fetchStorageInfo,
+        info: {
+          exportStorageVolumes: [{ exportVideosSizeBytes: 25 }],
+          exportVideosUsageTruncated: false,
+        },
+      },
+    } as unknown as Partial<BoundStore>);
+    const stop = store.getState().recordingStorage.startListening();
+    usageChangedListener?.({ ...createUsage(), exportVideosSizeBytes: 25 });
+    expect(fetchStorageInfo).not.toHaveBeenCalled();
+    usageChangedListener?.({
+      ...createUsage(),
+      exportVideosSizeBytes: 25,
+      exportVideosUsageTruncated: true,
+    });
+    expect(fetchStorageInfo).toHaveBeenCalledOnce();
+    stop();
+  });
   const getUsage = vi.fn();
   const listRecordingLibrary = vi.fn();
   const openRecording = vi.fn();

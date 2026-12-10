@@ -31,6 +31,26 @@ function createProfile(x = 10): Profile {
 }
 
 describe("AuraOverlay slice", () => {
+  it("preserves history selection when available and clears it for empty snapshots", () => {
+    const store = createBoundStoreForTests((set, get, api) =>
+      createAuraOverlaySlice(set, get, api),
+    );
+    const actions = store.getState().auraOverlay;
+    actions.setAreaSelection(null);
+    actions.moveAreaSelection(10, 10);
+    const profile = createProfile();
+    actions.recordAuraHistory(profile);
+    actions.selectPlacement("placement-1");
+    expect(
+      actions.undoAuraHistory(createProfile(20))
+        ?.selectedPlacementIdAfterTransition,
+    ).toBe("placement-1");
+    actions.recordAuraHistory({ ...profile, overlayPlacements: [] });
+    expect(
+      actions.undoAuraHistory(profile)?.selectedPlacementIdAfterTransition,
+    ).toBeNull();
+    expect(store.getState().auraOverlay.areaSelection).toBeNull();
+  });
   it("owns system capture status and explicit source-selection requests", () => {
     const store = createBoundStoreForTests((set, get, api) =>
       createAuraOverlaySlice(set, get, api),

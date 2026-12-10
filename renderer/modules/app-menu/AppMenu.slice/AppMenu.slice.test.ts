@@ -29,6 +29,14 @@ function createTestStore() {
 }
 
 describe("AppMenu slice", () => {
+  it("hydrates older settings snapshots without a last-seen version", async () => {
+    const store = createTestStore();
+    getSettings.mockResolvedValueOnce({});
+    await store.getState().appMenu.hydrate();
+    expect(updateSettings).toHaveBeenCalledWith({
+      lastSeenAppVersion: "0.2.1",
+    });
+  });
   const releases = [
     createRelease("0.1.0"),
     createRelease("0.2.0", "Minor Changes"),

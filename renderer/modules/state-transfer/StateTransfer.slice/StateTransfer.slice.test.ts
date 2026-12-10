@@ -88,6 +88,44 @@ describe("StateTransfer slice", () => {
     expect(store.getState().stateTransfer.preview).toBeNull();
     expect(store.getState().stateTransfer.lastMessage).toBe("Import applied");
   });
+  it("blocks concurrent operations and ignores cancellation without a prepared preview", async () => {
+    const store = createTestStore();
+    const actions = store.getState().stateTransfer;
+    await actions.cancelImport();
+    store.setState((state) => ({
+      stateTransfer: { ...state.stateTransfer, isBusy: true, preview },
+    }));
+    await actions.cancelImport();
+    await actions.exportPortable();
+    await actions.previewImport();
+    await actions.importPortable("merge");
+    expect(cancelImport).not.toHaveBeenCalled();
+    expect(exportPortable).not.toHaveBeenCalled();
+    expect(previewImport).not.toHaveBeenCalled();
+    expect(importPortable).not.toHaveBeenCalled();
+  });
+  it("handles failed exports and imports and skips an uninitialized replay library", async () => {
+    const store = createTestStore();
+    const actions = store.getState().stateTransfer;
+    exportPortable.mockRejectedValueOnce(new Error("unavailable"));
+    await actions.exportPortable();
+    expect(store.getState().stateTransfer.lastMessage).toContain(
+      "Could not export",
+    );
+    for (const failure of [new Error("unavailable"), "unknown"]) {
+      importPortable.mockRejectedValueOnce(failure);
+      await actions.importPortable("merge");
+      expect(store.getState().stateTransfer.lastMessage).toBe(
+        failure instanceof Error ? "unavailable" : "Import failed",
+      );
+      expect(store.getState().stateTransfer.isBusy).toBe(false);
+    }
+    store.setState((state) => ({
+      replayClips: { ...state.replayClips, libraryQuery: null },
+    }));
+    await actions.importPortable("merge");
+    expect(store.getState().replayClips.refreshLibrary).not.toHaveBeenCalled();
+  });
 
   it("stores fallback messages for canceled or failed transfers", async () => {
     const store = createTestStore();

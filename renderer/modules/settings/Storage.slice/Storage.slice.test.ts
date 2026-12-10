@@ -6,6 +6,7 @@ import type {
 } from "~/main/modules/storage/Storage.dto";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { createStorageSlice } from "./Storage.slice";
 
@@ -50,6 +51,47 @@ function createTestStore() {
 }
 
 describe("Storage slice", () => {
+  it("keeps availability events newer than pending hydration and defers analysis until ready", async () => {
+    const store = createTestStore();
+    const availability = deferred<"ready" | "deferred">();
+    getAnalysisAvailability.mockReturnValueOnce(availability.promise);
+    const stop = store.getState().storage.startListening();
+    const hydration = store.getState().storage.hydrateAnalysisAvailability();
+    analysisAvailabilityListener?.("ready");
+    availability.resolve("deferred");
+    await hydration;
+    expect(store.getState().storage.analysisAvailability).toBe("ready");
+    analysisAvailabilityListener?.("deferred");
+    await store.getState().storage.fetchGameLeagueUsage();
+    expect(getGameLeagueUsage).not.toHaveBeenCalled();
+    analysisAvailabilityListener?.("ready");
+    await vi.waitFor(() => expect(getGameLeagueUsage).toHaveBeenCalledOnce());
+    stop();
+    store.getState().storage.setError("visible error");
+    expect(store.getState().storage.error).toBe("visible error");
+  });
+  it("runs a post-mutation refresh after an in-flight refresh completes", async () => {
+    const store = createTestStore();
+    const info = deferred<StorageInfo>();
+    getInfo.mockReturnValueOnce(info.promise);
+    const first = store.getState().storage.refresh();
+    await vi.waitFor(() => expect(getInfo).toHaveBeenCalledOnce());
+    const coalesced = store.getState().storage.refresh();
+    const afterMutation = store.getState().storage.refreshAfterMutation();
+    info.resolve(createStorageInfo());
+    await Promise.all([first, coalesced, afterMutation]);
+    expect(getInfo).toHaveBeenCalledTimes(2);
+    const cold = createTestStore();
+    getInfo.mockClear();
+    const pendingInfo = deferred<StorageInfo>();
+    getInfo.mockReturnValueOnce(pendingInfo.promise);
+    const coldRefresh = cold.getState().storage.refresh();
+    const coldMutation = cold.getState().storage.refreshAfterMutation();
+    await vi.waitFor(() => expect(getInfo).toHaveBeenCalledOnce());
+    pendingInfo.resolve(createStorageInfo());
+    await Promise.all([coldRefresh, coldMutation]);
+    expect(getInfo).toHaveBeenCalledTimes(2);
+  });
   const getAnalysisAvailability = vi.fn();
   const getInfo = vi.fn();
   const getGameLeagueUsage = vi.fn();

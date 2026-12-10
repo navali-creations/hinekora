@@ -139,9 +139,7 @@ export const createStorageSlice: BoundStoreStateCreator<StorageSlice> = (
     })();
     analysisAvailabilityRequest = request;
     void request.finally(() => {
-      if (analysisAvailabilityRequest === request) {
-        analysisAvailabilityRequest = null;
-      }
+      analysisAvailabilityRequest = null;
     });
 
     return request;
@@ -206,9 +204,7 @@ export const createStorageSlice: BoundStoreStateCreator<StorageSlice> = (
     try {
       await request;
     } finally {
-      if (refreshRequest === request) {
-        refreshRequest = null;
-      }
+      refreshRequest = null;
     }
   };
 

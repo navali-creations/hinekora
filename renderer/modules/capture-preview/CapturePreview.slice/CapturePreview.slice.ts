@@ -44,7 +44,7 @@ export const createCapturePreviewSlice: BoundStoreStateCreator<
     for (const sourceId of sourceIds) {
       thumbnailRequestVersions.set(
         sourceId,
-        (thumbnailRequestVersions.get(sourceId) ?? 0) + 1,
+        thumbnailRequestVersions.get(sourceId)! + 1,
       );
       thumbnailRequests.delete(sourceId);
     }
@@ -57,9 +57,7 @@ export const createCapturePreviewSlice: BoundStoreStateCreator<
     const request = get().capturePreview.refresh({ force: true });
     recoveryRequest = request;
     const releaseRequest = () => {
-      if (recoveryRequest === request) {
-        recoveryRequest = null;
-      }
+      recoveryRequest = null;
     };
     void request.then(releaseRequest, releaseRequest);
 

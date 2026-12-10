@@ -551,10 +551,6 @@ async function applyGameSettings(
   delete selectedCaptureProfileIdsByGame[game];
 
   try {
-    if (isCaptureProfileMutationBlocked(get)) {
-      return;
-    }
-
     await settings.update({
       activeGame: game,
       ...(includeActiveLeague
@@ -621,10 +617,6 @@ function createSelectedProfileSettingsApplier(
     requestVersion += 1;
     const currentRequestVersion = requestVersion;
     try {
-      if (isCaptureProfileMutationBlocked(get)) {
-        return false;
-      }
-
       await settings.update(settingsUpdate);
       return true;
     } catch (error) {

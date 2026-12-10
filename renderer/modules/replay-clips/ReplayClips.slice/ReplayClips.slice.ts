@@ -21,12 +21,8 @@ function getReplayClipsError(error: unknown, fallback: string): string {
 
 function replayClipMatchesLibraryQuery(
   clip: ReplayClipView,
-  query: ReplayClipLibraryQuery | null,
+  query: ReplayClipLibraryQuery,
 ): boolean {
-  if (!query) {
-    return false;
-  }
-
   return (
     (!query.game || query.game === clip.sourceGame) &&
     (!query.league || query.league === clip.sourceLeague) &&
@@ -42,15 +38,13 @@ export const createReplayClipsSlice: BoundStoreStateCreator<
 
   const requestLibraryPage = async (
     query: ReplayClipLibraryQuery,
-    options: { activateQuery?: boolean; clearSelection?: boolean } = {},
+    options: { activateQuery?: boolean } = {},
   ): Promise<boolean> => {
     const requestGeneration = ++libraryRequestGeneration;
     if (options.activateQuery) {
       set((state) => {
         state.replayClips.libraryQuery = query;
-        if (options.clearSelection) {
-          state.replayClips.selectedClipIds = {};
-        }
+        state.replayClips.selectedClipIds = {};
         state.replayClips.error = null;
       });
     }
@@ -161,7 +155,6 @@ export const createReplayClipsSlice: BoundStoreStateCreator<
       hydrateLibrary: async (query) => {
         await requestLibraryPage(query, {
           activateQuery: true,
-          clearSelection: true,
         });
       },
       refreshLibrary: async () => {

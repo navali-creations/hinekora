@@ -8,7 +8,6 @@ import type {
 import type { Profile, ProfileUpdateInput } from "~/types";
 
 interface ProfileUpdateCompletion {
-  isSettled: boolean;
   promise: Promise<void>;
   reject: (reason: unknown) => void;
   resolve: () => void;
@@ -67,19 +66,12 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
     queue: ProfileUpdateQueue,
     batch: PendingProfileUpdate,
   ) => {
-    if (!queue.pending) {
-      queue.pending = {
-        firstQueuedAt: Date.now() - PROFILE_UPDATE_MAX_LATENCY_MS,
-        input: batch.input,
-      };
-      return;
-    }
-    queue.pending.input = {
+    queue.pending!.input = {
       ...batch.input,
-      ...queue.pending.input,
+      ...queue.pending!.input,
       id: batch.input.id,
     };
-    queue.pending.firstQueuedAt = Date.now() - PROFILE_UPDATE_MAX_LATENCY_MS;
+    queue.pending!.firstQueuedAt = Date.now() - PROFILE_UPDATE_MAX_LATENCY_MS;
   };
   const finishUpdateQueue = (
     profileId: string,
@@ -92,14 +84,7 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
     }
     queue.isRunning = false;
     queue.pending = null;
-    if (updateQueues.get(profileId) === queue) {
-      updateQueues.delete(profileId);
-    }
-    if (queue.completion.isSettled) {
-      return;
-    }
-
-    queue.completion.isSettled = true;
+    updateQueues.delete(profileId);
     if (!failure) {
       queue.completion.resolve();
     } else {
@@ -134,12 +119,7 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
     queue: ProfileUpdateQueue,
   ): Promise<void> => {
     queue.timer = null;
-    if (queue.isCancelled || !queue.pending) {
-      finishUpdateQueue(profileId, queue);
-      return;
-    }
-
-    const batch = queue.pending;
+    const batch = queue.pending!;
     queue.pending = null;
     queue.isRunning = true;
     let finalError: unknown;
@@ -232,10 +212,8 @@ export const createProfilesSlice: BoundStoreStateCreator<ProfilesSlice> = (
     }
 
     if (!queue.isRunning && queue.pending) {
-      if (queue.timer) {
-        clearTimeout(queue.timer);
-        queue.timer = null;
-      }
+      clearTimeout(queue.timer!);
+      queue.timer = null;
       void flushUpdateQueue(profileId, queue);
     }
 
@@ -490,7 +468,7 @@ function createProfileUpdateQueue(): ProfileUpdateQueue {
   });
 
   return {
-    completion: { isSettled: false, promise, reject, resolve },
+    completion: { promise, reject, resolve },
     isCancelled: false,
     isRunning: false,
     pending: null,

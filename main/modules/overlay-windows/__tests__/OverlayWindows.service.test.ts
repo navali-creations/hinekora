@@ -663,6 +663,35 @@ describe("OverlayWindowsService", () => {
     expectContentProtection(false);
   });
 
+  it("follows selected profile changes and safely handles failed overlay switches", async () => {
+    let notify!: (settings: AppSettings) => void;
+    const settings = createDefaultSettings();
+    settingsStoreMocks.get.mockReturnValue(settings);
+    settingsStoreMocks.onDidChange.mockImplementation((listener) => {
+      notify = listener;
+      return vi.fn();
+    });
+    const service = new OverlayWindowsService();
+    const overlays = getInternals(service).auraManagerOverlays as unknown as {
+      switchRequestedProfile(id: string): Promise<void>;
+    };
+    const switchProfile = vi
+      .spyOn(overlays, "switchRequestedProfile")
+      .mockResolvedValue();
+    notify({ ...settings, selectedProfileId: "first" });
+    notify({ ...settings, selectedProfileId: "first" });
+    expect(switchProfile).toHaveBeenCalledExactlyOnceWith("first");
+    switchProfile.mockRejectedValueOnce(new Error("unavailable"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    notify({ ...settings, selectedProfileId: "second" });
+    await flushPromises();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Unable to switch aura overlay profile"),
+      { error: "unavailable" },
+    );
+    notify({ ...settings, selectedProfileId: null });
+    expect(switchProfile).toHaveBeenCalledTimes(2);
+  });
   it("applies overlay DevTools setting changes to existing overlay windows", () => {
     let handleSettingsChange: ((settings: AppSettings) => void) | null = null;
     const initialSettings = createDefaultSettings();

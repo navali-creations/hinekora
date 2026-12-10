@@ -86,6 +86,14 @@ function setup(
 }
 
 describe("Aura workflow runtime", () => {
+  it("uses the fallback when the selected capture profile no longer exists", async () => {
+    const runtime = setup();
+    await flush();
+    runtime.changeSettings({ selectedCaptureProfileId: "removed" });
+    await flush();
+    expect(runtime.getSettings().selectedProfileId).toBe("desktop-profile");
+    expect(runtime.sources).toHaveBeenCalledTimes(1);
+  });
   it("does not load profile collections when automation has no enabled rules", async () => {
     const runtime = setup(undefined, false);
     runtime.changeSettings({ activeLeague: "Unrelated league" });

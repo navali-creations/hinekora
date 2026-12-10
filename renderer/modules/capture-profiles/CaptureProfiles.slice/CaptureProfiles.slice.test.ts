@@ -106,7 +106,8 @@ describe("CaptureProfiles slice", () => {
   const updateSettings = vi.fn();
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    captureProfilesChanged = null;
     createCaptureProfile.mockResolvedValue(poe1Profile);
     deleteCaptureProfile.mockResolvedValue(undefined);
     listCaptureProfiles.mockResolvedValue([
@@ -233,6 +234,226 @@ describe("CaptureProfiles slice", () => {
         selectedCaptureProfileId: "poe2",
       }),
     );
+  });
+  it("uses the saved capture target when live source discovery is empty", async () => {
+    const store = createTestStore();
+    store.setState((state) => ({
+      capturePreview: {
+        ...state.capturePreview,
+        sources: [],
+        selectedSourceId: null,
+      },
+    }));
+    expect(
+      await store.getState().captureProfiles.create("Offline source"),
+    ).toMatchObject({ status: "applied" });
+    expect(createCaptureProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ captureTarget: poe1Profile.captureTarget }),
+    );
+  });
+  it.each(["create", "refresh"])(
+    "keeps new profiles unselected when recording starts during %s",
+    async (stage) => {
+      const store = createTestStore();
+      const creating = createDeferred<CaptureProfile>();
+      const listing = createDeferred<CaptureProfile[]>();
+      createCaptureProfile.mockReturnValueOnce(creating.promise);
+      listCaptureProfiles.mockReturnValueOnce(listing.promise);
+      const request = store.getState().captureProfiles.create("New");
+      if (stage === "refresh") {
+        creating.resolve(poe1Profile);
+        await vi.waitFor(() => expect(listCaptureProfiles).toHaveBeenCalled());
+      }
+      store.setState((state) => ({
+        managedRecorder: {
+          ...state.managedRecorder,
+          status: createManagedRecorderStatus({ bufferActive: true }),
+        },
+      }));
+      if (stage === "create") creating.resolve(poe1Profile);
+      else listing.resolve([poe1Profile]);
+      expect(await request).toMatchObject({
+        status: "created-not-applied",
+        message: expect.stringContaining("recording started"),
+      });
+      expect(updateSettings).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ["update", "operation"],
+    ["update", "refresh"],
+    ["delete", "operation"],
+    ["delete", "refresh"],
+  ])(
+    "ignores stale %s results when recording starts during %s",
+    async (action, stage) => {
+      const store = createTestStore();
+      const operation = createDeferred<CaptureProfile>();
+      const listing = createDeferred<CaptureProfile[]>();
+      const api =
+        action === "update" ? updateCaptureProfile : deleteCaptureProfile;
+      api.mockReturnValueOnce(operation.promise);
+      listCaptureProfiles.mockReturnValueOnce(listing.promise);
+      const request =
+        action === "update"
+          ? store
+              .getState()
+              .captureProfiles.update({ id: "poe1", name: "Renamed" })
+          : store.getState().captureProfiles.delete("poe1");
+      if (stage === "refresh") {
+        operation.resolve({ ...poe1Profile, name: "Renamed" });
+        await vi.waitFor(() => expect(listCaptureProfiles).toHaveBeenCalled());
+      }
+      store.setState((state) => ({
+        managedRecorder: {
+          ...state.managedRecorder,
+          status: createManagedRecorderStatus({ bufferActive: true }),
+        },
+      }));
+      if (stage === "operation")
+        operation.resolve({ ...poe1Profile, name: "Renamed" });
+      else listing.resolve([]);
+      await request;
+      expect(store.getState().captureProfiles.items).toEqual([
+        poe1Profile,
+        poe2Profile,
+        poe2AltProfile,
+      ]);
+      expect(updateSettings).not.toHaveBeenCalled();
+    },
+  );
+  it("retains selection if recording begins as a newly created profile is selected", async () => {
+    const store = createTestStore();
+    const created = createProfile({ id: "created", game: "poe1" });
+    createCaptureProfile.mockResolvedValueOnce(created);
+    listCaptureProfiles.mockResolvedValueOnce([poe1Profile, created]);
+    let started = false;
+    const stop = store.subscribe((state) => {
+      if (!started && state.captureProfiles.selectedProfileId === created.id) {
+        started = true;
+        store.setState({
+          managedRecorder: {
+            ...state.managedRecorder,
+            status: createManagedRecorderStatus({ bufferActive: true }),
+          },
+        });
+      }
+    });
+    expect(await store.getState().captureProfiles.create("New")).toMatchObject({
+      status: "created-not-applied",
+      message: expect.stringContaining("could not be selected"),
+    });
+    expect(store.getState().captureProfiles.selectedProfileId).toBe("poe1");
+    expect(updateSettings).not.toHaveBeenCalled();
+    stop();
+  });
+  it.each([false, true])(
+    "blocks game selection if recording starts from a selection notification (has profile: %s)",
+    async (hasProfile) => {
+      const store = createTestStore();
+      if (!hasProfile)
+        store.setState((state) => ({
+          captureProfiles: { ...state.captureProfiles, items: [poe1Profile] },
+        }));
+      let started = false;
+      const stop = store.subscribe((state) => {
+        if (!started && state.captureProfiles.selectedProfileId !== "poe1") {
+          started = true;
+          store.setState({
+            managedRecorder: {
+              ...state.managedRecorder,
+              status: createManagedRecorderStatus({ bufferActive: true }),
+            },
+          });
+        }
+      });
+      await store.getState().captureProfiles.selectForGame("poe2");
+      expect(updateSettings).not.toHaveBeenCalled();
+      stop();
+    },
+  );
+  it("omits an unavailable or incompatible capture target and supports older settings without a league catalog", async () => {
+    const store = createTestStore();
+    store.setState((state) => ({
+      captureProfiles: {
+        ...state.captureProfiles,
+        items: [],
+        selectedProfileId: null,
+      },
+      capturePreview: {
+        ...state.capturePreview,
+        selectedSourceId: poe1Source.id,
+        sources: [{ ...poe1Source, kind: "window", game: "poe2" }],
+      },
+      settings: { ...state.settings, value: { activeGame: "poe1" } },
+      poeLeagues: undefined as never,
+    }));
+    await store.getState().captureProfiles.create("New");
+    expect(createCaptureProfile.mock.calls[0]![0]).not.toHaveProperty(
+      "captureTarget",
+    );
+    expect(updateSettings).toHaveBeenCalled();
+    store.setState((state) => ({
+      captureProfiles: {
+        ...state.captureProfiles,
+        items: [],
+        selectedProfileId: null,
+      },
+      capturePreview: {
+        ...state.capturePreview,
+        sources: [],
+        selectedSourceId: null,
+      },
+    }));
+    await store.getState().captureProfiles.selectForGame("poe2");
+    expect(updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        activeGame: "poe2",
+        selectedCaptureProfileId: null,
+      }),
+    );
+  });
+  it("reports non-Error creation failures and ignores persistence errors after recording starts", async () => {
+    const store = createTestStore();
+    createCaptureProfile.mockRejectedValueOnce("unknown");
+    expect(await store.getState().captureProfiles.create("New")).toMatchObject({
+      status: "failed",
+      message: "Unable to create profile",
+    });
+    listCaptureProfiles.mockRejectedValueOnce("unknown");
+    expect(await store.getState().captureProfiles.create("New")).toMatchObject({
+      status: "created-not-applied",
+      message: "The profile was saved, but profiles could not refresh.",
+    });
+    const saving = createDeferred<CaptureProfile>();
+    updateCaptureProfile.mockReturnValueOnce(saving.promise);
+    store.getState().captureProfiles.setProfileUnlocked(true);
+    store.setState((state) => ({
+      managedRecorder: {
+        ...state.managedRecorder,
+        status: createManagedRecorderStatus({ bufferActive: true }),
+      },
+    }));
+    saving.reject(new Error("obsolete"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.getState().captureProfiles.error).toBeNull();
+    const empty = createTestStore();
+    empty.setState((state) => ({
+      captureProfiles: { ...state.captureProfiles, items: [] },
+    }));
+    const settings = createDeferred<void>();
+    updateSettings.mockReturnValueOnce(settings.promise);
+    const request = empty.getState().captureProfiles.selectForGame("poe2");
+    empty.setState((state) => ({
+      managedRecorder: {
+        ...state.managedRecorder,
+        status: createManagedRecorderStatus({ bufferActive: true }),
+      },
+    }));
+    settings.reject(new Error("obsolete"));
+    await request;
+    expect(empty.getState().captureProfiles.error).toBeNull();
   });
 
   it("does not persist a fallback league when selecting a profile during catalog fetch", async () => {

@@ -18,6 +18,68 @@ beforeEach(() => {
 });
 
 describe("Workflow JSON round trip in the editor", () => {
+  it("preserves errors returned by copying/exporting and handles a lost clipboard bridge", async () => {
+    const { workflow } = createAuraWorkflowsTestFixture();
+    useAuraWorkflows.setState({ draft: workflow });
+    api.copyAiPrompt.mockResolvedValueOnce({ ok: false, error: "Too large" });
+    await useWorkflowTransfer.getState().copyAiPrompt();
+    expect(useAuraWorkflows.getState().error).toBe("Too large");
+    api.copyAiPrompt.mockRejectedValueOnce(new Error("clipboard unavailable"));
+    await useWorkflowTransfer.getState().copyAiPrompt();
+    expect(useAuraWorkflows.getState().error).toBe(
+      "Could not copy the AI prompt.",
+    );
+    api.exportJson.mockResolvedValueOnce({ ok: true });
+    await useWorkflowTransfer.getState().exportJson();
+    expect(useAuraWorkflows.getState()).toMatchObject({
+      error: null,
+      notice: "Workflow JSON exported.",
+    });
+    api.exportJson.mockResolvedValueOnce({ ok: false, error: "disk full" });
+    await useWorkflowTransfer.getState().exportJson();
+    expect(useAuraWorkflows.getState().error).toBe("disk full");
+  });
+  it("blocks concurrent transfers and preserves the import dialog while reading a file", async () => {
+    const actions = useWorkflowTransfer.getState();
+    actions.openImport();
+    actions.setText("old text");
+    useWorkflowTransfer.setState({ busy: true });
+    actions.openImport();
+    actions.closeImport();
+    const text = vi.fn();
+    await actions.readFile({ size: 2, text } as unknown as File);
+    await actions.exportJson();
+    await actions.importJson();
+    expect(text).not.toHaveBeenCalled();
+    expect(api.exportJson).not.toHaveBeenCalled();
+    expect(api.importJson).not.toHaveBeenCalled();
+    expect(useWorkflowTransfer.getState()).toMatchObject({
+      importOpen: true,
+      text: "old text",
+    });
+    useWorkflowTransfer.setState({ busy: false });
+    useAuraWorkflows.setState({ saving: true });
+    await actions.copyAiPrompt();
+    await actions.exportJson();
+    await actions.importJson();
+    expect(api.copyAiPrompt).not.toHaveBeenCalled();
+    expect(api.exportJson).not.toHaveBeenCalled();
+    expect(api.importJson).not.toHaveBeenCalled();
+    await actions.readFile({
+      size: 2,
+      text: vi.fn().mockRejectedValue(new Error("unreadable")),
+    } as unknown as File);
+    expect(useWorkflowTransfer.getState().error).toBe(
+      "Could not read the JSON file.",
+    );
+    expect(useWorkflowTransfer.getState().busy).toBe(false);
+    actions.closeImport();
+    expect(useWorkflowTransfer.getState()).toMatchObject({
+      importOpen: false,
+      text: "",
+      error: null,
+    });
+  });
   it("stages imported rules, preserves saved rules, and supports discard without persisting", async () => {
     const { workflow } = createAuraWorkflowsTestFixture();
     const saved = structuredClone(useAuraWorkflows.getState().saved);

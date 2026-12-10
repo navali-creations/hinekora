@@ -6,6 +6,7 @@ import type {
 } from "~/main/modules/saved-videos";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { createSavedVideosSlice } from "./SavedVideos.slice";
 
@@ -38,6 +39,21 @@ function createTestStore() {
 }
 
 describe("SavedVideos slice", () => {
+  it("ignores stale rejected requests and handles non-Error failures", async () => {
+    const store = createTestStore();
+    const stale = deferred<SavedVideosLibraryPage>();
+    listLibrary.mockReturnValueOnce(stale.promise);
+    const pending = store
+      .getState()
+      .savedVideos.hydrateLibrary({ pageIndex: 0 });
+    await store.getState().savedVideos.hydrateLibrary({ pageIndex: 1 });
+    stale.reject(new Error("obsolete"));
+    await pending;
+    expect(store.getState().savedVideos.error).toBeNull();
+    listLibrary.mockRejectedValueOnce("unknown");
+    await store.getState().savedVideos.refreshLibrary();
+    expect(store.getState().savedVideos.error).toBe("Saved edits failed");
+  });
   const deleteVideo = vi.fn();
   const listLibrary = vi.fn();
   const onLibraryChanged = vi.fn();

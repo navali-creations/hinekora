@@ -6,6 +6,7 @@ import { registerIpcWindowRole } from "~/main/utils/ipc-window-roles";
 import { createAuraWorkflowsTestFixture } from "~/types/test-fixtures/aura-workflows";
 
 import { AuraWorkflowsTransferChannel as Channel } from "../AuraWorkflowsTransfer.channels";
+import * as workflowCompute from "../AuraWorkflowsTransfer.compute";
 import {
   buildWorkflowAiCatalog,
   exportWorkflowDocument,
@@ -27,6 +28,20 @@ beforeEach(() => {
 });
 
 describe("Profile workflow transfer IPC", () => {
+  it("returns a safe import error if a dependency throws a non-Error value", async () => {
+    mockIpcMainHandlers();
+    const importDocument = vi
+      .spyOn(workflowCompute, "importWorkflowDocument")
+      .mockImplementationOnce(() => {
+        throw "invalid";
+      });
+    const service = new AuraWorkflowsTransferService(dependencies);
+    expect(await service.importJson("{}")).toEqual({
+      ok: false,
+      error: "Could not read workflow JSON.",
+    });
+    importDocument.mockRestore();
+  });
   it("does not write an export larger than the import limit", async () => {
     mockIpcMainHandlers();
     const { workflow } = createAuraWorkflowsTestFixture();

@@ -147,6 +147,134 @@ describe("Profiles slice", () => {
       selectedProfileId: "profile-2",
     });
   });
+  it("ignores missing/no-op edits and edits made while a profile is being deleted", async () => {
+    const store = createTestStore();
+    const actions = store.getState().profiles;
+    await actions.updateFromCurrent("missing", () => ({ name: "Unused" }));
+    await actions.delete("missing");
+    await actions.deleteAll("missing");
+    expect(deleteProfile).not.toHaveBeenCalled();
+    expect(deleteAllProfiles).not.toHaveBeenCalled();
+    await actions.hydrate();
+    await actions.updateFromCurrent("profile-1", () => null);
+    const pending = createDeferred<Profile[]>();
+    deleteProfile.mockReturnValueOnce(pending.promise);
+    const deleting = actions.delete("profile-1");
+    await vi.waitFor(() => expect(deleteProfile).toHaveBeenCalled());
+    await actions.update({ id: "profile-1", name: "Ignored" });
+    const change = vi.fn();
+    await actions.updateFromCurrent("profile-1", change);
+    expect(change).not.toHaveBeenCalled();
+    expect(updateProfile).not.toHaveBeenCalled();
+    pending.resolve([profiles[1]!]);
+    await deleting;
+  });
+  it("retries a failed in-flight batch with newer edits and waits for the same flush", async () => {
+    vi.useFakeTimers();
+    const store = createTestStore();
+    await store.getState().profiles.hydrate();
+    const pending = createDeferred<Profile>();
+    updateProfile
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ...profiles[0]!, name: "Saved", targetFps: 45 });
+    const first = store
+      .getState()
+      .profiles.update({ id: "profile-1", name: "Saved" });
+    const flushing = store.getState().profiles.flush("profile-1");
+    const second = store
+      .getState()
+      .profiles.update({ id: "profile-1", targetFps: 45 });
+    const waiting = store.getState().profiles.flush("profile-1");
+    pending.reject(new Error("temporary failure"));
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.all([first, second, flushing, waiting]);
+    expect(updateProfile).toHaveBeenLastCalledWith({
+      id: "profile-1",
+      name: "Saved",
+      targetFps: 45,
+    });
+    expect(store.getState().profiles.error).toBeNull();
+  });
+  it("keeps optimistic edits if recovery fails and uses safe errors for non-Error failures", async () => {
+    vi.useFakeTimers();
+    const store = createTestStore();
+    await store.getState().profiles.hydrate();
+    updateProfile.mockRejectedValueOnce("unknown");
+    listProfiles.mockRejectedValueOnce(new Error("recovery offline"));
+    const pending = store
+      .getState()
+      .profiles.update({ id: "profile-1", name: "Local" });
+    const rejected = expect(pending).rejects.toBe("unknown");
+    await vi.advanceTimersByTimeAsync(120);
+    await rejected;
+    expect(store.getState().profiles.items[0]!.name).toBe("Local");
+    expect(store.getState().profiles.error).toBe("Profile update failed");
+    duplicateProfile.mockRejectedValueOnce("unknown");
+    listProfiles.mockRejectedValueOnce(new Error("recovery offline"));
+    await expect(
+      store.getState().profiles.duplicate("profile-1", "Copy"),
+    ).rejects.toBe("unknown");
+    expect(store.getState().profiles.error).toBe("Unable to duplicate profile");
+  });
+  it.each(["update", "recovery"])(
+    "does not restore canceled edits after deletion during %s",
+    async (stage) => {
+      const store = createTestStore();
+      await store.getState().profiles.hydrate();
+      const update = createDeferred<Profile>();
+      const recovery = createDeferred<Profile[]>();
+      updateProfile.mockReturnValueOnce(update.promise);
+      listProfiles.mockReturnValueOnce(recovery.promise);
+      const pending = store
+        .getState()
+        .profiles.update({ id: "profile-1", name: "Local" });
+      const flush = store.getState().profiles.flush("profile-1");
+      if (stage === "recovery") {
+        update.reject(new Error("update failed"));
+        await vi.waitFor(() => expect(listProfiles).toHaveBeenCalledTimes(2));
+      }
+      const deleting = store.getState().profiles.delete("profile-1");
+      if (stage === "update") update.reject(new Error("update failed"));
+      else recovery.resolve(profiles);
+      await Promise.all([pending, flush, deleting]);
+      expect(store.getState().profiles.items).toEqual([]);
+      expect(store.getState().profiles.error).toBeNull();
+    },
+  );
+  it("preserves queued profiles absent from snapshots and accepts new authoritative profiles", async () => {
+    const store = createTestStore();
+    const actions = store.getState().profiles;
+    await actions.hydrate();
+    actions.startListening();
+    const pending = actions.update({ id: "profile-1", name: "Optimistic" });
+    changedListener?.([profiles[1]!]);
+    expect(store.getState().profiles.items).toContainEqual(
+      expect.objectContaining({ id: "profile-1", name: "Optimistic" }),
+    );
+    await actions.flush("profile-1");
+    await pending;
+    const next = actions.update({ id: "new", name: "New" });
+    const server = createProfile({ id: "new" });
+    changedListener?.([server]);
+    expect(store.getState().profiles.items).toContainEqual(server);
+    await actions.flush("new");
+    await next;
+  });
+  it("supports missing persistence capabilities and non-Error selection failures", async () => {
+    const store = createTestStoreWithSettings(createDefaultSettings());
+    await store.getState().profiles.hydrate();
+    selectProfile.mockRejectedValueOnce("unknown");
+    store.getState().profiles.select("profile-2");
+    await vi.waitFor(() =>
+      expect(store.getState().profiles.error).toBe(
+        "Unable to persist selected profile",
+      ),
+    );
+    Object.assign(window.electron.profiles, { select: undefined });
+    Object.assign(window.electron, { settings: undefined });
+    store.getState().profiles.select("profile-1");
+    expect(store.getState().profiles.selectedProfileId).toBe("profile-1");
+  });
 
   it("hydrates the persisted selected profile from settings", async () => {
     const store = createTestStoreWithSettings({

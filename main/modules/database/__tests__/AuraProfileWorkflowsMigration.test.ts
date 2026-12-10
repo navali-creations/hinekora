@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { resolveAuraWorkflowProfile } from "~/main/modules/aura-workflows/AuraWorkflows.compute";
+import { createAuraWorkflowsTestFixture } from "~/types/test-fixtures/aura-workflows";
 
 import { AuraWorkflowsSchema, createDefaultProfile } from "~/types";
 import { MigrationRunner, migrations } from "../migrations";
@@ -68,6 +69,134 @@ function read(db: DatabaseSync) {
 }
 
 describe("Aura profile workflow migration", () => {
+  it.each([
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.whens[1]!.id = value.whens[0]!.id;
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.options[0]!.conditions.push({
+        ...value.options[0]!.conditions[0]!,
+      });
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.options[0]!.conditions[0]!.whenId = "missing";
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.rules[0]!.optionIds.push(value.rules[0]!.optionIds[0]!);
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.rules[0]!.optionIds = ["missing"];
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.rules[0]!.optionIds = [];
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.rules[0]!.profileId = null;
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.options[0]!.conditions[0]!.game = null;
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.options[1]!.conditions[0]!.width = null;
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.options[1]!.conditions[0]!.height = null;
+    },
+    (value: ReturnType<typeof createAuraWorkflowsTestFixture>["workflow"]) => {
+      value.options[2]!.conditions[0]!.source = null;
+    },
+  ])(
+    "backs up invalid references and incomplete predicates before creating safe rules",
+    (damage) => {
+      const db = prepare();
+      const profile = insertProfile(db, "legacy", "poe1");
+      const { workflow } = createAuraWorkflowsTestFixture();
+      damage(workflow);
+      write(db, "auraWorkflows", workflow);
+      migration.up(db);
+      expect(read(db).rules.some((rule) => rule.profileId === profile.id)).toBe(
+        true,
+      );
+      expect(
+        db
+          .prepare(
+            "SELECT value_json FROM settings WHERE key='auraWorkflowsBeforeGameMigration'",
+          )
+          .get(),
+      ).toBeDefined();
+    },
+  );
+  it("retains complete disabled rules, disconnected drafts, and existing legacy associations", () => {
+    const db = prepare();
+    const { workflow } = createAuraWorkflowsTestFixture();
+    insertProfile(db, "tv-profile", "poe2");
+    workflow.rules[0]!.optionIds = ["option-game"];
+    workflow.options[1]!.conditions[0]!.whenId = null;
+    write(db, "auraWorkflows", { ...workflow, enabled: false });
+    migration.up(db);
+    expect(read(db).rules).toHaveLength(1);
+    expect(read(db).rules[0]!.enabled).toBe(false);
+    expect(read(db).options[1]!.conditions[0]!.whenId).toBeNull();
+  });
+  it.each([[], { enabled: false, rules: [null] }])(
+    "recovers malformed legacy roots: %j",
+    (value) => {
+      const db = prepare();
+      insertProfile(db, "legacy", "poe1");
+      write(db, "auraWorkflows", value);
+      migration.up(db);
+      expect(read(db).rules).toHaveLength(2);
+    },
+  );
+  it("recovers invalid JSON and associations stored only in profile JSON", () => {
+    const db = prepare();
+    const profile = insertProfile(db, "json-only", "poe2");
+    db.prepare("UPDATE profiles SET game = NULL WHERE id = ?").run(profile.id);
+    write(db, "auraWorkflows", {});
+    db.prepare(
+      "UPDATE settings SET value_json = '{' WHERE key = 'auraWorkflows'",
+    ).run();
+    migration.up(db);
+    expect(read(db).rules.some((rule) => rule.profileId === profile.id)).toBe(
+      true,
+    );
+    expect(
+      db.prepare("SELECT game FROM profiles WHERE id=?").get(profile.id),
+    ).toMatchObject({ game: null });
+  });
+  it("preserves unreadable profile payloads and tolerates a partially created database", () => {
+    const empty = new DatabaseSync(":memory:");
+    empty.exec("CREATE TABLE profiles (id TEXT)");
+    migration.up(empty);
+    empty.close();
+    const db = prepare();
+    insertProfile(db, "invalid", "poe1");
+    db.prepare("UPDATE profiles SET data_json='{' WHERE id='invalid'").run();
+    insertProfile(db, "global", null);
+    migration.up(db);
+    expect(read(db).rules).toHaveLength(2);
+    expect(
+      db.prepare("SELECT data_json FROM profiles WHERE id='invalid'").get(),
+    ).toMatchObject({ data_json: "{" });
+  });
+  it("rejects an oversized legacy graph transactionally without clearing original associations", () => {
+    const db = prepare();
+    for (let i = 0; i < 257; i++) insertProfile(db, `legacy-${i}`, "poe1");
+    write(db, "auraWorkflows", {
+      fallbackProfileId: null,
+      whens: [],
+      options: [],
+      rules: [],
+    });
+    expect(() => new MigrationRunner(db).runMigrations([migration])).toThrow(
+      "could not be migrated safely",
+    );
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS count FROM profiles WHERE game='poe1'")
+        .get(),
+    ).toMatchObject({ count: 257 });
+  });
   it.each([
     {
       fallbackProfileId: null,
@@ -220,6 +349,8 @@ describe("Aura profile workflow migration", () => {
       profile.id,
       profile.id,
     ]);
+    migration.down?.(db);
+    expect(read(db)).toEqual(workflow);
   });
   it("preserves current-format custom rules ahead of migrated rules", () => {
     const db = prepare();

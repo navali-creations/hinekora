@@ -48,6 +48,60 @@ describe("Onboarding slice", () => {
     ]);
     expect(store.getState().onboarding.isDismissed("game-selector")).toBe(true);
   });
+  it("keeps sanitized beacons if cleanup fails and accepts snapshots without onboarding data", async () => {
+    const store = createTestStore();
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    getSettings.mockResolvedValueOnce({
+      onboardingDismissedBeacons: ["game-selector", "unknown"],
+    });
+    updateSettings.mockRejectedValueOnce(new Error("offline"));
+    await store.getState().onboarding.hydrate();
+    expect(store.getState().onboarding.dismissedBeacons).toEqual([
+      "game-selector",
+    ]);
+    expect(store.getState().onboarding.isLoading).toBe(false);
+    getSettings.mockResolvedValueOnce({});
+    await store.getState().onboarding.hydrate();
+    expect(store.getState().onboarding.dismissedBeacons).toEqual([]);
+    getSettings.mockRejectedValueOnce("unknown");
+    await store.getState().onboarding.hydrate();
+    expect(store.getState().onboarding.error).toBe("Unknown error");
+    getSettings.mockRejectedValueOnce(new Error("offline"));
+    await store.getState().onboarding.hydrate();
+    expect(store.getState().onboarding.error).toBe("offline");
+    for (const failure of [new Error("offline"), "unknown"]) {
+      updateSettings.mockRejectedValueOnce(failure);
+      await store.getState().onboarding.dismiss("game-selector");
+      expect(store.getState().onboarding.error).toBe(
+        failure instanceof Error ? "offline" : "Failed to dismiss beacon",
+      );
+      expect(store.getState().onboarding.dismissedBeacons).toEqual([]);
+    }
+    await store.getState().onboarding.dismiss("game-selector");
+    await store.getState().onboarding.dismiss("game-selector");
+    await store.getState().onboarding.resetOne("game-selector");
+    expect(
+      store
+        .getState()
+        .onboarding.getAllBeaconStates()
+        .every((beacon) => !beacon.dismissed),
+    ).toBe(true);
+    Object.defineProperty(window, "electron", {
+      configurable: true,
+      value: { settings: { get: getSettings } },
+    });
+    await store.getState().onboarding.dismiss("game-selector");
+    getSettings.mockResolvedValueOnce({
+      onboardingDismissedBeacons: ["game-selector", "unknown"],
+    });
+    await store.getState().onboarding.hydrate();
+    expect(store.getState().onboarding.dismissedBeacons).toEqual([
+      "game-selector",
+    ]);
+    error.mockRestore();
+  });
 
   it("normalizes unknown and duplicate dismissed beacons on hydrate", async () => {
     getSettings.mockResolvedValue({

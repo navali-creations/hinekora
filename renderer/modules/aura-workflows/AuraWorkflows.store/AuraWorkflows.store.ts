@@ -190,12 +190,7 @@ export const useAuraWorkflows = create<WorkflowStore>()(
         if (!node) return;
         node.top = Math.min(1_000_000, Math.max(0, top));
         if (!draft.rules.some((rule) => rule.id === id)) return;
-        const order = new Map(
-          draft.rules.map((rule, index) => [
-            rule.id,
-            rule.top ?? 160 + index * 360,
-          ]),
-        );
+        const order = new Map(draft.rules.map((rule) => [rule.id, rule.top!]));
         const before = draft.rules.map((rule) => rule.id);
         draft.rules.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
         if (before.some((id, index) => draft.rules[index]!.id !== id))
@@ -253,8 +248,7 @@ export const useAuraWorkflows = create<WorkflowStore>()(
               (condition) => !condition.whenId,
             );
             if (unlinked) unlinked.whenId = when.id;
-            else if (target.conditions.length < 24)
-              target.conditions.push(createWorkflowCondition(when.id));
+            else target.conditions.push(createWorkflowCondition(when.id));
           }
         });
         set({ pending: null });
@@ -292,8 +286,7 @@ export const useAuraWorkflows = create<WorkflowStore>()(
       const result = AuraWorkflowsSchema.safeParse(get().draft);
       if (!result.success) {
         set({
-          error:
-            result.error.issues[0]?.message ?? "Complete the enabled rules.",
+          error: result.error.issues[0]!.message,
         });
         return;
       }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   allBookmarkCategoriesValue,
@@ -6,6 +6,7 @@ import {
 } from "~/renderer/modules/bookmarks/Bookmarks.utils";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { createRewindsSlice } from "./Rewinds.slice";
 
@@ -18,6 +19,48 @@ function createTestStore() {
 }
 
 describe("Rewinds slice", () => {
+  it("loads sessions using explicit or remembered queries and preserves the latest request", async () => {
+    const page = {
+      items: [],
+      availableLeagues: ["Standard"],
+      totalCount: 0,
+      pageIndex: 0,
+      pageSize: 20,
+    };
+    const listActivitySessions = vi.fn().mockResolvedValue(page);
+    Object.defineProperty(window, "electron", {
+      configurable: true,
+      value: { bookmarks: { listActivitySessions } },
+    });
+    const store = createTestStore();
+    const actions = store.getState().rewinds;
+    await actions.hydrate();
+    expect(listActivitySessions).toHaveBeenLastCalledWith({});
+    await actions.refresh({ game: "poe1" });
+    await actions.refresh();
+    expect(listActivitySessions).toHaveBeenLastCalledWith({ game: "poe1" });
+    for (const reject of [false, true]) {
+      const stale = deferred<typeof page>();
+      listActivitySessions.mockReturnValueOnce(stale.promise);
+      const pending = actions.refresh();
+      await actions.refresh({ game: "poe2" });
+      if (reject) stale.reject(new Error("obsolete"));
+      else stale.resolve({ ...page, availableLeagues: ["obsolete"] });
+      await pending;
+      expect(store.getState().rewinds).toMatchObject({
+        error: null,
+        availableLeagues: ["Standard"],
+        isLoading: false,
+      });
+    }
+    for (const failure of [new Error("offline"), "unknown"]) {
+      listActivitySessions.mockRejectedValueOnce(failure);
+      await actions.refresh();
+      expect(store.getState().rewinds.error).toBe(
+        failure instanceof Error ? "offline" : "Rewinds failed",
+      );
+    }
+  });
   it("tracks rewind detail filters and hover state", () => {
     const store = createTestStore();
 

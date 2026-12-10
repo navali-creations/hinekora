@@ -7,6 +7,7 @@ import type {
 import { createCaptureProfileTestFixture } from "~/renderer/modules/capture-profiles/CaptureProfiles.test-utils";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { createDefaultSettings } from "~/types";
 import { createCaptureGuideSlice } from "./CaptureGuide.slice";
@@ -106,6 +107,89 @@ describe("CaptureGuide slice", () => {
     createTestStore();
 
     expect(getRecordingStorageEstimates).not.toHaveBeenCalled();
+  });
+  it("blocks concurrent template creation and reports recording and transport failures", async () => {
+    const store = createTestStore();
+    const actions = store.getState().captureGuide;
+    await actions.applyTemplate("missing");
+    expect(createProfile).not.toHaveBeenCalled();
+    store.setState((state) => ({
+      managedRecorder: {
+        ...state.managedRecorder,
+        status: { bufferActive: true } as never,
+      },
+    }));
+    await actions.applyTemplate("long-sessions");
+    expect(store.getState().captureGuide.applicationError).toContain(
+      "Stop recording",
+    );
+    store.setState((state) => ({
+      managedRecorder: { ...state.managedRecorder, status: null },
+      settings: { ...state.settings, value: null },
+    }));
+    const saving = deferred<{ status: "blocked" }>();
+    createProfile.mockReturnValueOnce(saving.promise);
+    const pending = actions.applyTemplate("long-sessions");
+    await actions.applyTemplate("everyday-recording");
+    expect(createProfile).toHaveBeenCalledTimes(1);
+    store.setState((state) => ({
+      captureGuide: { ...state.captureGuide, applyingTemplateId: "newer" },
+    }));
+    saving.resolve({ status: "blocked" });
+    await pending;
+    expect(store.getState().captureGuide.applicationError).toContain(
+      "Stop recording",
+    );
+    expect(store.getState().captureGuide.applyingTemplateId).toBe("newer");
+    store.setState((state) => ({
+      captureGuide: { ...state.captureGuide, applyingTemplateId: null },
+    }));
+    for (const failure of [new Error("offline"), "unknown"]) {
+      createProfile.mockRejectedValueOnce(failure);
+      await actions.applyTemplate("long-sessions");
+      expect(store.getState().captureGuide.applicationError).toBe(
+        failure instanceof Error
+          ? "offline"
+          : "Unable to save the capture template.",
+      );
+    }
+  });
+  it("coalesces matching estimate requests and preserves newer requests after stale failures", async () => {
+    const store = createTestStore();
+    const base: ManagedRecordingStorageEstimateConfiguration = {
+      key: "planner",
+      encoder: "hardware_h264",
+      fps: 60,
+      quality: "moderate",
+    };
+    const first = createDeferred<{
+      configurations: ManagedRecordingStorageEstimate[];
+    }>();
+    getRecordingStorageEstimates.mockReturnValueOnce(first.promise);
+    const pending = store.getState().captureGuide.loadEstimates([base]);
+    await store.getState().captureGuide.loadEstimates([base]);
+    expect(getRecordingStorageEstimates).toHaveBeenCalledTimes(1);
+    await store.getState().captureGuide.loadEstimates([{ ...base, fps: 30 }]);
+    first.reject("obsolete");
+    await pending;
+    expect(store.getState().captureGuide.errorsByKey.planner).toBeUndefined();
+    const quality = createDeferred<{
+      configurations: ManagedRecordingStorageEstimate[];
+    }>();
+    getRecordingStorageEstimates.mockReturnValueOnce(quality.promise);
+    const high = store
+      .getState()
+      .captureGuide.loadEstimates([{ ...base, quality: "high" }]);
+    await store
+      .getState()
+      .captureGuide.loadEstimates([{ ...base, quality: "moderate" }]);
+    quality.resolve({ configurations: [] });
+    await high;
+    getRecordingStorageEstimates.mockRejectedValueOnce("unknown");
+    await store.getState().captureGuide.loadEstimates([{ ...base, fps: 30 }]);
+    expect(store.getState().captureGuide.errorsByKey.planner).toBe(
+      "Unable to estimate recording storage",
+    );
   });
 
   it("caches matching estimates and reports request failures", async () => {

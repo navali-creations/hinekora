@@ -7,6 +7,7 @@ import type {
 import { createReplayClipView } from "~/main/test/factories/replayClip";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { createReplayClipsSlice } from "./ReplayClips.slice";
 
@@ -33,6 +34,86 @@ function createTestStore() {
 }
 
 describe("ReplayClips slice", () => {
+  it("patches matching status changes and coalesces library refreshes across filter matches", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = createTestStore();
+      const actions = store.getState().replayClips;
+      const stop = actions.startListening();
+      const clip = createReplayClipView({
+        id: "known",
+        sourceGame: "poe2",
+        sourceLeague: "Standard",
+        kind: "manual",
+      });
+      statusChangedListener?.(clip);
+      await actions.hydrateLibrary({});
+      statusChangedListener?.(clip);
+      statusChangedListener?.(clip);
+      const calls = listLibrary.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(200);
+      expect(listLibrary).toHaveBeenCalledTimes(calls + 1);
+      listLibrary.mockResolvedValue(createLibraryPage([clip]));
+      await actions.hydrateLibrary({
+        game: "poe2",
+        league: "Standard",
+        kind: "manual",
+      });
+      const changed = { ...clip, sizeBytes: 123 };
+      statusChangedListener?.(changed);
+      expect(store.getState().replayClips.libraryItems[0]!.sizeBytes).toBe(123);
+      for (const mismatch of [
+        { sourceGame: "poe1" as const },
+        { sourceLeague: "Other" },
+        { kind: "death" as const },
+      ]) {
+        statusChangedListener?.({ ...clip, ...mismatch, id: "unknown" });
+      }
+      statusChangedListener?.({ ...clip, kind: "death" });
+      await vi.advanceTimersByTimeAsync(200);
+      store.setState((state) => ({
+        replayClips: { ...state.replayClips, libraryPage: null },
+      }));
+      statusChangedListener?.(clip);
+      expect(store.getState().replayClips.activeClip).toEqual(clip);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("ignores obsolete load failures and returns fallback errors for malformed rejection values", async () => {
+    const store = createTestStore();
+    const stale = deferred<ReplayClipLibraryPage>();
+    listLibrary.mockReturnValueOnce(stale.promise);
+    const pending = store
+      .getState()
+      .replayClips.hydrateLibrary({ game: "poe1" });
+    await store.getState().replayClips.hydrateLibrary({ game: "poe2" });
+    stale.reject(new Error("obsolete"));
+    await pending;
+    expect(store.getState().replayClips.error).toBeNull();
+    for (const failure of ["unknown", new Error("")]) {
+      listLibrary.mockRejectedValueOnce(failure);
+      await store.getState().replayClips.refreshLibrary();
+      expect(store.getState().replayClips.error).toBe("Could not load clips.");
+    }
+  });
+  it("preserves refresh failures after successful deletion and accepts an empty manual replay", async () => {
+    const store = createTestStore();
+    const actions = store.getState().replayClips;
+    await actions.saveManualReplay();
+    expect(store.getState().replayClips.activeClip).toBeNull();
+    await actions.hydrateLibrary({});
+    await actions.deleteClip("one");
+    expect(store.getState().replayClips.error).toBeNull();
+    listLibrary.mockRejectedValueOnce(new Error("refresh failed"));
+    await actions.deleteClip("one");
+    expect(store.getState().replayClips.error).toBe("refresh failed");
+    actions.setSelectedClipIds({ one: true });
+    listLibrary.mockRejectedValueOnce(new Error("refresh failed again"));
+    await actions.deleteSelectedClips();
+    expect(store.getState().replayClips.error).toBe("refresh failed again");
+  });
   const listLibrary = vi.fn();
   const saveManualReplay = vi.fn();
   const open = vi.fn();

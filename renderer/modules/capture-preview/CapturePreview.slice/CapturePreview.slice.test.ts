@@ -4,6 +4,7 @@ import { createStoppedPoeProcessStates } from "~/main/modules/poe-process/PoePro
 import { createCaptureProfileTestFixture } from "~/renderer/modules/capture-profiles/CaptureProfiles.test-utils";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
+import { deferred } from "~/renderer/test/deferred";
 
 import { type CapturePreviewSource, createDefaultSettings } from "~/types";
 import { createCapturePreviewSlice } from "./CapturePreview.slice";
@@ -156,6 +157,66 @@ describe("CapturePreview slice", () => {
       ],
     });
   });
+  it("ignores obsolete native preview results and exposes current startup failures", async () => {
+    const store = createTestStore();
+    const startNativePreview = vi.fn();
+    const stopNativePreview = vi
+      .fn()
+      .mockRejectedValue(new Error("already closed"));
+    Object.assign(window.electron.capturePreview, {
+      startNativePreview,
+      stopNativePreview,
+    });
+    const actions = store.getState().capturePreview;
+    actions.requestNewNativeSource();
+    for (const rejected of [false, true]) {
+      const stale = deferred<{ ok: boolean; error: string | null }>();
+      startNativePreview.mockReturnValueOnce(stale.promise);
+      const id = actions.openNativePreview();
+      actions.finishNativePreview(id);
+      if (rejected) stale.reject(new Error("obsolete"));
+      else stale.resolve({ ok: true, error: null });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(
+        store.getState().capturePreview.nativePreview.requestId,
+      ).toBeNull();
+    }
+    for (const failure of [new Error("offline"), "unknown"]) {
+      startNativePreview.mockRejectedValueOnce(failure);
+      actions.openNativePreview();
+      await vi.waitFor(() =>
+        expect(store.getState().capturePreview.nativePreview.isStarting).toBe(
+          false,
+        ),
+      );
+      expect(store.getState().capturePreview.nativePreview.error).toBe(
+        failure instanceof Error ? "offline" : "Could not open capture preview",
+      );
+    }
+    startNativePreview.mockResolvedValueOnce({
+      ok: false,
+      error: "permission denied",
+    });
+    const id = actions.openNativePreview();
+    await vi.waitFor(() =>
+      expect(store.getState().capturePreview.nativePreview.error).toBe(
+        "permission denied",
+      ),
+    );
+    await actions.closeNativePreview(id);
+    expect(stopNativePreview).toHaveBeenCalledWith(id);
+    await actions.closeNativePreview("obsolete");
+    startNativePreview.mockResolvedValueOnce({ ok: true, error: null });
+    const successful = actions.openNativePreview();
+    await vi.waitFor(() =>
+      expect(store.getState().capturePreview.nativePreview.isActive).toBe(true),
+    );
+    await actions.closeNativePreview(successful);
+    const stop = actions.startListening();
+    refreshRequestedListener?.();
+    await vi.waitFor(() => expect(listSources).toHaveBeenCalledWith(true));
+    stop();
+  });
 
   it("stores list errors", async () => {
     const store = createTestStore();
@@ -279,6 +340,49 @@ describe("CapturePreview slice", () => {
     expect(getSourceThumbnail).toHaveBeenCalledWith("screen:1");
     expect(store.getState().capturePreview.thumbnailsBySourceId).toEqual({
       "screen:1": "data:image/png;base64,screen",
+    });
+  });
+  it("keeps replacement thumbnail requests active when an obsolete request finishes first", async () => {
+    const store = createTestStore();
+    const old = deferred<string>();
+    const fresh = deferred<string>();
+    getSourceThumbnail
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(fresh.promise);
+    const stale = store.getState().capturePreview.getThumbnail(source.id);
+    await store.getState().capturePreview.refresh({ force: true });
+    const current = store.getState().capturePreview.getThumbnail(source.id);
+    old.resolve("old image");
+    await stale;
+    expect(
+      store.getState().capturePreview.thumbnailsBySourceId[source.id],
+    ).toBeUndefined();
+    const reused = store.getState().capturePreview.getThumbnail(source.id);
+    expect(getSourceThumbnail).toHaveBeenCalledTimes(2);
+    fresh.resolve("current image");
+    await Promise.all([current, reused]);
+    expect(
+      store.getState().capturePreview.thumbnailsBySourceId[source.id],
+    ).toBe("current image");
+  });
+  it("invalidates only pending thumbnails whose source disappears during a regular refresh", async () => {
+    const store = createTestStore();
+    const first = deferred<string>();
+    const second = deferred<string>();
+    getSourceThumbnail
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const missing = store.getState().capturePreview.getThumbnail(source.id);
+    const retained = store
+      .getState()
+      .capturePreview.getThumbnail(nextSource.id);
+    listSources.mockResolvedValueOnce([nextSource]);
+    await store.getState().capturePreview.refresh();
+    first.resolve("missing image");
+    second.resolve("retained image");
+    await Promise.all([missing, retained]);
+    expect(store.getState().capturePreview.thumbnailsBySourceId).toEqual({
+      [nextSource.id]: "retained image",
     });
   });
 
