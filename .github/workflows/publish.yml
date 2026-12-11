@@ -251,7 +251,13 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ needs.check-version.outputs.version }}"
-          NOTES=$(tr -d '\r' < CHANGELOG.md | awk "BEGIN{found=0} /^## ${VERSION}$/{found=1; next} /^## /{if(found) exit} found{print}")
+          # Read directly to avoid SIGPIPE when awk stops at the next version.
+          NOTES=$(awk -v version="$VERSION" '
+            { sub(/\r$/, "") }
+            $0 == "## " version { found=1; next }
+            /^## / && found { exit }
+            found { print }
+          ' CHANGELOG.md)
 
           if [ -z "$NOTES" ]; then
             NOTES="Release v${VERSION}"
