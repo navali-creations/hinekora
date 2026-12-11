@@ -14,6 +14,8 @@ vi.mock("~/renderer/store", () => ({
     (selector as (settings: unknown) => unknown)({
       value: storeMocks.settingsValue,
       update: storeMocks.updateSettings,
+      updatePreference: vi.fn(),
+      preferenceErrors: {},
     }),
 }));
 

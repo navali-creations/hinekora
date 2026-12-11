@@ -678,6 +678,9 @@ export type RecorderOverlayBounds = z.infer<typeof RecorderOverlayBoundsSchema>;
 export const defaultRecordingMaxStorageGb = 50;
 export const defaultEditorExportMaxStorageGb = 50;
 
+export const AppUpdateChannelSchema = z.enum(["stable", "beta"]);
+export type AppUpdateChannel = z.infer<typeof AppUpdateChannelSchema>;
+
 export const AppSettingsSchema = z.object({
   setupCompleted: z.boolean().default(false),
   setupStep: AppSetupStepSchema.default(0),
@@ -685,6 +688,7 @@ export const AppSettingsSchema = z.object({
   appCloseBehavior: AppCloseBehaviorSchema.default("exit"),
   appLaunchOnStartup: z.boolean().default(false),
   appStartMinimized: z.boolean().default(false),
+  appUpdateChannel: AppUpdateChannelSchema.default("stable"),
   mainWindowBounds: MainWindowBoundsSchema.nullable().default(null),
   recorderOverlayBounds: RecorderOverlayBoundsSchema.nullable().default(null),
   overlayDevToolsEnabled: z.boolean().default(false),

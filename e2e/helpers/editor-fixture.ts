@@ -1368,8 +1368,7 @@ async function setupEditorE2E(page: Page, options: SetupEditorE2EOptions = {}) {
         >("profileWorkflows", {}),
         updater: createBridgeDomain<EditorE2EElectron["updater"]>("updater", {
           getRecentReleases: async () => [],
-          onDownloadProgress: () => unsubscribe,
-          onUpdateAvailable: () => unsubscribe,
+          onStateChanged: () => unsubscribe,
         }),
       };
       (

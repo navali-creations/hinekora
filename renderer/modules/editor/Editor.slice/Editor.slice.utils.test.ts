@@ -415,3 +415,34 @@ describe("Editor slice utilities", () => {
     expect(findTimelineClipAt(project, 11)).toBeNull();
   });
 });
+
+it("compares populated asset-key filters in order", () => {
+  expect(
+    areEditorMediaAssetPageQueriesEqual(
+      {
+        category: "death-clip",
+        game: "poe2",
+        includeAssetKeys: ["clip:a", "clip:b"],
+      },
+      {
+        category: "death-clip",
+        game: "poe2",
+        includeAssetKeys: ["clip:a", "clip:b"],
+      },
+    ),
+  ).toBe(true);
+  expect(
+    areEditorMediaAssetPageQueriesEqual(
+      {
+        category: "death-clip",
+        game: "poe2",
+        includeAssetKeys: ["clip:a", "clip:b"],
+      },
+      {
+        category: "death-clip",
+        game: "poe2",
+        includeAssetKeys: ["clip:b", "clip:a"],
+      },
+    ),
+  ).toBe(false);
+});

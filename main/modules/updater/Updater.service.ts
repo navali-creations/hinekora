@@ -2,51 +2,53 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { app, autoUpdater, type BrowserWindow, shell } from "electron";
+import { gt, prerelease, rcompare, valid } from "semver";
+import { z } from "zod";
 
 import { WindowName } from "~/main/modules/main-window/MainWindow.types";
+import { SettingsStoreService } from "~/main/modules/settings-store/SettingsStore.service";
 import { logError, logInfo, logWarn } from "~/main/utils/app-log";
 import { safeErrorMessage } from "~/main/utils/ipc-validation";
 import { registerGuardedIpcHandler } from "~/main/utils/ipc-window-roles";
 import { isWindowsOS } from "~/main/utils/platform";
 import { resolveDevFile } from "~/main/utils/resolve-dev-path";
 
+import type { AppUpdateChannel } from "~/types";
 import type {
   ChangelogEntry,
   ChangelogRelease,
   LatestReleaseInfo,
 } from "./Updater.api";
 import { UpdaterChannel } from "./Updater.channels";
+import type {
+  DownloadProgress,
+  UpdateInfo,
+  UpdaterState,
+  UpdateStatus,
+} from "./Updater.dto";
 
-interface GitHubRelease {
-  tag_name: string;
-  html_url: string;
-  name: string;
-  body: string;
-  published_at: string;
-  draft?: boolean;
-  prerelease?: boolean;
-}
-
-interface UpdateInfo {
-  updateAvailable: boolean;
-  currentVersion: string;
-  latestVersion: string;
-  releaseUrl: string;
-  releaseName: string;
-  releaseNotes: string;
-  publishedAt: string;
-  downloadUrl: string | null;
-  /** When true, "install" opens the releases page instead of restarting (Linux). */
-  manualDownload: boolean;
-}
-
-interface DownloadProgress {
-  percent: number;
-  transferredBytes: number;
-  totalBytes: number;
-}
-
-type UpdateStatus = "idle" | "downloading" | "ready" | "error";
+const GitHubReleaseSchema = z.object({
+  tag_name: z.string().min(1).max(256),
+  html_url: z.string().max(2048),
+  name: z
+    .string()
+    .max(256)
+    .nullable()
+    .transform((value) => value ?? ""),
+  body: z
+    .string()
+    .max(125_000)
+    .nullable()
+    .transform((value) => value ?? ""),
+  published_at: z.string().max(64),
+  draft: z.boolean().optional(),
+  prerelease: z.boolean().optional(),
+  assets: z
+    .array(z.object({ name: z.string().min(1).max(256) }))
+    .max(1000)
+    .optional(),
+});
+type GitHubRelease = z.infer<typeof GitHubReleaseSchema>;
 
 const GITHUB_OWNER = "navali-creations";
 const GITHUB_REPO = "hinekora";
@@ -54,6 +56,7 @@ const APP_NAME = "Hinekora";
 const CHECK_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 const INITIAL_CHECK_DELAY_MS = 10_000; // 10 seconds after startup
 const RECENT_RELEASES_LIMIT = 5;
+const BETA_RELEASES_LIMIT = 100;
 const GITHUB_FETCH_TIMEOUT_MS = 10_000;
 const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const GITHUB_RELEASE_PATH_PREFIX = `/${GITHUB_OWNER}/${GITHUB_REPO}/releases/`;
@@ -69,6 +72,18 @@ class UpdaterService {
   private updateDownloaded = false;
   private initialized = false;
   private autoUpdaterConfigured = false;
+  private updateChannel: AppUpdateChannel = "stable";
+  private checkingForUpdate = false;
+  private nativeBetaUpdates = false;
+  private pendingRelease: GitHubRelease | null = null;
+  private readonly lifetimeController = new AbortController();
+  private removeNativeListeners: (() => void) | null = null;
+  private updateError: string | null = null;
+  private downloadProgress: DownloadProgress = {
+    percent: 0,
+    transferredBytes: 0,
+    totalBytes: 0,
+  };
 
   static getInstance(): UpdaterService {
     if (!UpdaterService._instance) {
@@ -89,6 +104,7 @@ class UpdaterService {
    * releases and direct the user to the releases page to download manually.
    */
   public initialize(mainWindow: BrowserWindow): void {
+    if (this.lifetimeController.signal.aborted) return;
     if (this.initialized) {
       this.mainWindow = mainWindow;
       return;
@@ -96,12 +112,25 @@ class UpdaterService {
 
     this.initialized = true;
     this.mainWindow = mainWindow;
+    // Keep the channel fixed for this session: Squirrel may already be
+    // downloading an update, which it can also install on the next launch.
+    this.updateChannel =
+      SettingsStoreService.getInstance().get().appUpdateChannel;
 
     if (!app.isPackaged) {
       logInfo(UPDATER_LOG_SCOPE, "Skipping auto-update setup", {
         reason: "app is not packaged",
       });
       this.registerIpcHandlers();
+      return;
+    }
+
+    if (this.updateChannel === "beta") {
+      this.nativeBetaUpdates =
+        process.platform === "win32" && this.canUseNativeAutoUpdater();
+      if (this.nativeBetaUpdates) this.wireAutoUpdaterEvents();
+      this.registerIpcHandlers();
+      this.startPeriodicChecks();
       return;
     }
 
@@ -147,6 +176,9 @@ class UpdaterService {
    * Clean up interval on shutdown.
    */
   public destroy(): void {
+    this.lifetimeController.abort();
+    this.removeNativeListeners?.();
+    this.removeNativeListeners = null;
     if (this.initialCheckTimeout) {
       clearTimeout(this.initialCheckTimeout);
       this.initialCheckTimeout = null;
@@ -176,11 +208,14 @@ class UpdaterService {
   // ─── autoUpdater event wiring (win32/darwin only) ─────────────────────
 
   private wireAutoUpdaterEvents(): void {
-    autoUpdater.on("checking-for-update", () => {
+    const handleChecking = () => {
       logInfo(UPDATER_LOG_SCOPE, "Checking for update");
-    });
+      this.updateStatus = "idle";
+      this.updateError = null;
+      this.sendState();
+    };
 
-    autoUpdater.on("update-available", () => {
+    const handleAvailable = () => {
       logInfo(UPDATER_LOG_SCOPE, "Update available; downloading");
       this.updateStatus = "downloading";
 
@@ -188,59 +223,74 @@ class UpdaterService {
       // indeterminate progress (percent = -1) to let the UI show a spinner or
       // indeterminate bar.
       this.sendProgress({ percent: -1, transferredBytes: 0, totalBytes: 0 });
-    });
+    };
 
-    autoUpdater.on("update-not-available", () => {
+    const handleUnavailable = () => {
       logInfo(UPDATER_LOG_SCOPE, "No update available");
       this.updateStatus = "idle";
-    });
+      this.lastUpdateInfo = null;
+      this.sendState();
+    };
 
-    autoUpdater.on(
-      "update-downloaded",
-      (_event, releaseNotes, releaseName, _releaseDate, updateURL) => {
-        logInfo(UPDATER_LOG_SCOPE, "Update downloaded", {
-          releaseName: releaseName || null,
-        });
+    const handleDownloaded = (
+      _event: Electron.Event,
+      releaseNotes: string,
+      releaseName: string,
+      _releaseDate: Date,
+      updateURL: string,
+    ) => {
+      logInfo(UPDATER_LOG_SCOPE, "Update downloaded", {
+        releaseName: releaseName || null,
+      });
 
-        this.updateDownloaded = true;
-        this.updateStatus = "ready";
+      this.updateDownloaded = true;
+      this.updateStatus = "ready";
+      this.updateError = null;
 
-        // Build an UpdateInfo from whatever autoUpdater gives us
-        const latestVersion = this.parseVersionFromName(releaseName);
+      // Build an UpdateInfo from whatever autoUpdater gives us
+      const release = this.pendingRelease;
+      const latestVersion = release
+        ? release.tag_name.replace(/^v/, "")
+        : this.parseVersionFromName(releaseName);
 
-        const info: UpdateInfo = {
-          updateAvailable: true,
-          currentVersion: app.getVersion(),
-          latestVersion,
-          releaseUrl: this.resolveTrustedReleaseUrl(updateURL),
-          releaseName: releaseName || `v${latestVersion}`,
-          releaseNotes: releaseNotes || "",
-          publishedAt: new Date().toISOString(),
-          downloadUrl: null, // already downloaded
-          manualDownload: false,
-        };
+      const info: UpdateInfo = {
+        updateAvailable: true,
+        currentVersion: app.getVersion(),
+        latestVersion,
+        releaseUrl: this.resolveTrustedReleaseUrl(
+          release?.html_url ?? updateURL,
+        ),
+        releaseName: release?.name || releaseName || `v${latestVersion}`,
+        releaseNotes: release?.body || releaseNotes || "",
+        publishedAt: release?.published_at ?? new Date().toISOString(),
+        manualDownload: false,
+      };
 
-        this.lastUpdateInfo = info;
+      this.lastUpdateInfo = info;
 
-        // Notify the renderer so the download-icon indicator appears
-        this.mainWindow?.webContents.send(
-          UpdaterChannel.OnUpdateAvailable,
-          info,
-        );
+      // Also send progress = 100% so any progress UI completes
+      this.sendProgress({ percent: 100, transferredBytes: 0, totalBytes: 0 });
+    };
 
-        // Also send progress = 100% so any progress UI completes
-        this.sendProgress({ percent: 100, transferredBytes: 0, totalBytes: 0 });
-      },
-    );
-
-    autoUpdater.on("error", (err) => {
+    const handleError = (err: Error) => {
       logError(UPDATER_LOG_SCOPE, "Native updater error", {
         error: safeErrorMessage(err),
       });
-      this.updateStatus = "error";
+      this.failUpdate();
+    };
 
-      // Don't crash the app — just log it. The user can retry via the UI.
-    });
+    autoUpdater.on("checking-for-update", handleChecking);
+    autoUpdater.on("update-available", handleAvailable);
+    autoUpdater.on("update-not-available", handleUnavailable);
+    autoUpdater.on("update-downloaded", handleDownloaded);
+    autoUpdater.on("error", handleError);
+    this.removeNativeListeners = () => {
+      autoUpdater.removeListener("checking-for-update", handleChecking);
+      autoUpdater.removeListener("update-available", handleAvailable);
+      autoUpdater.removeListener("update-not-available", handleUnavailable);
+      autoUpdater.removeListener("update-downloaded", handleDownloaded);
+      autoUpdater.removeListener("error", handleError);
+    };
   }
 
   // ─── IPC handlers ─────────────────────────────────────────────────────
@@ -251,35 +301,6 @@ class UpdaterService {
       [WindowName.Main],
       async () => {
         return this.checkForUpdates();
-      },
-    );
-
-    registerGuardedIpcHandler(
-      UpdaterChannel.GetUpdateInfo,
-      [WindowName.Main],
-      async () => {
-        return this.lastUpdateInfo;
-      },
-    );
-
-    // DownloadUpdate is a no-op with Squirrel — download happens automatically
-    // after checkForUpdates finds an update.  On Linux this is also a no-op
-    // since we don't download anything.  We keep the handler so the renderer
-    // API doesn't break.
-    registerGuardedIpcHandler(
-      UpdaterChannel.DownloadUpdate,
-      [WindowName.Main],
-      async () => {
-        if (process.platform === "linux" || this.updateDownloaded) {
-          return { success: true };
-        }
-        // If an update is being downloaded, just acknowledge
-        if (this.updateStatus === "downloading") {
-          return { success: true };
-        }
-        // Otherwise trigger a check which will auto-download if available
-        this.checkForUpdates();
-        return { success: true };
       },
     );
 
@@ -345,28 +366,38 @@ class UpdaterService {
    * - linux: fetches the GitHub API to compare versions and notifies the
    *   renderer if a newer release exists.
    */
-  public checkForUpdates(): UpdateInfo | null {
+  public checkForUpdates(): void {
+    if (this.lifetimeController.signal.aborted) return;
     if (!app.isPackaged) {
       logInfo(UPDATER_LOG_SCOPE, "Skipping update check", {
         reason: "app is not packaged",
       });
-      return null;
+      return;
     }
 
-    if (process.platform === "linux") {
+    if (
+      this.checkingForUpdate ||
+      this.updateDownloaded ||
+      this.updateStatus === "downloading"
+    ) {
+      this.sendState();
+      return;
+    }
+
+    if (process.platform === "linux" || this.updateChannel === "beta") {
       this.checkForUpdatesViaGitHub();
-      return this.lastUpdateInfo;
+      return;
     }
 
     if (!["win32", "darwin"].includes(process.platform)) {
-      return null;
+      return;
     }
 
     if (!this.autoUpdaterConfigured) {
       logInfo(UPDATER_LOG_SCOPE, "Skipping update check", {
         reason: "native autoUpdater is not configured",
       });
-      return null;
+      return;
     }
 
     try {
@@ -375,9 +406,8 @@ class UpdaterService {
       logError(UPDATER_LOG_SCOPE, "checkForUpdates failed", {
         error: safeErrorMessage(err),
       });
+      this.failUpdate();
     }
-
-    return this.lastUpdateInfo;
   }
 
   /**
@@ -389,7 +419,10 @@ class UpdaterService {
    *   user can download the new .deb/.rpm manually.
    */
   public installUpdate(): { success: boolean; error?: string } {
-    if (process.platform === "linux") {
+    if (this.lifetimeController.signal.aborted) {
+      return { success: false, error: "Updater has stopped" };
+    }
+    if (process.platform === "linux" || this.lastUpdateInfo?.manualDownload) {
       return this.openReleasePage();
     }
 
@@ -413,18 +446,28 @@ class UpdaterService {
     }
   }
 
-  // ─── Linux: GitHub API version check ──────────────────────────────────
+  // ─── GitHub API checks (Linux and beta channel) ───────────────────────
 
   /**
    * Fetch the latest release from the GitHub API and compare versions.
-   * If a newer version exists, notify the renderer so the download icon
-   * appears.  This does NOT download anything — the user will be directed
-   * to the releases page when they click "install".
+   * Windows beta updates download through the release's Squirrel feed.
+   * Other GitHub checks offer the release page for manual download.
    */
   private async checkForUpdatesViaGitHub(): Promise<void> {
+    if (this.checkingForUpdate || this.lifetimeController.signal.aborted)
+      return;
+    this.checkingForUpdate = true;
+    this.updateStatus = "idle";
+    this.updateError = null;
     try {
       const release = await this.fetchLatestRelease();
-      if (!release) return;
+      if (this.lifetimeController.signal.aborted) return;
+      if (!release) {
+        this.lastUpdateInfo = null;
+        this.updateStatus = "idle";
+        this.sendState();
+        return;
+      }
 
       const currentVersion = app.getVersion();
       const latestVersion = release.tag_name.replace(/^v/, "");
@@ -437,6 +480,9 @@ class UpdaterService {
         logInfo(UPDATER_LOG_SCOPE, "App is up to date", {
           currentVersion,
         });
+        this.lastUpdateInfo = null;
+        this.updateStatus = "idle";
+        this.sendState();
         return;
       }
 
@@ -445,43 +491,80 @@ class UpdaterService {
         latestVersion,
       });
 
-      const info: UpdateInfo = {
+      this.lastUpdateInfo = {
         updateAvailable: true,
         currentVersion,
         latestVersion,
         releaseUrl: this.resolveTrustedReleaseUrl(release.html_url),
         releaseName: release.name || `v${latestVersion}`,
-        releaseNotes: release.body || "",
+        releaseNotes: release.body,
         publishedAt: release.published_at,
-        downloadUrl: this.resolveTrustedReleaseUrl(release.html_url),
-        manualDownload: true,
+        manualDownload: !this.nativeBetaUpdates,
       };
 
-      this.lastUpdateInfo = info;
-      // On Linux we mark as "ready" immediately since there's no download
-      // step — the user just needs to click to open the releases page.
+      if (this.nativeBetaUpdates) {
+        // A release's Squirrel manifest and packages share this directory.
+        // Construct the URL locally rather than trusting a remote asset URL.
+        if (
+          !release.assets?.some((asset) => asset.name === "RELEASES") ||
+          !release.assets.some((asset) => asset.name.endsWith("-full.nupkg"))
+        ) {
+          throw new Error("Release is missing Squirrel update assets");
+        }
+        this.pendingRelease = release;
+        const url = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${encodeURIComponent(release.tag_name)}`;
+        autoUpdater.setFeedURL({ url });
+        this.updateStatus = "downloading";
+        this.sendProgress({ percent: -1, transferredBytes: 0, totalBytes: 0 });
+        autoUpdater.checkForUpdates();
+        return;
+      }
+
+      // Manual downloads are ready immediately: the user opens the release page.
       this.updateStatus = "ready";
 
-      this.mainWindow?.webContents.send(UpdaterChannel.OnUpdateAvailable, info);
+      this.sendState();
     } catch (error) {
+      if (this.lifetimeController.signal.aborted) return;
       logError(UPDATER_LOG_SCOPE, "GitHub API check failed", {
         error: safeErrorMessage(error),
       });
+      this.failUpdate();
+    } finally {
+      this.checkingForUpdate = false;
     }
   }
 
   /**
-   * Fetch the latest non-draft, non-prerelease from the GitHub API.
+   * Fetch the newest eligible version for the active channel.
    */
   private async fetchLatestRelease(): Promise<GitHubRelease | null> {
+    if (this.updateChannel === "beta") {
+      const releases = await this.fetchRecentReleases(BETA_RELEASES_LIMIT);
+      releases.sort((a, b) =>
+        rcompare(a.tag_name.replace(/^v/, ""), b.tag_name.replace(/^v/, "")),
+      );
+      return releases[0] ?? null;
+    }
     const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 
+    const payload = await this.fetchReleaseData(url);
+    const parsed = GitHubReleaseSchema.safeParse(payload);
+    if (!parsed.success) throw new Error("Invalid GitHub release response");
+    return this.isReleaseInChannel(parsed.data) ? parsed.data : null;
+  }
+
+  private async fetchReleaseData(url: string): Promise<unknown> {
+    this.lifetimeController.signal.throwIfAborted();
     const response = await fetch(url, {
       headers: {
         Accept: "application/vnd.github.v3+json",
         "User-Agent": `${APP_NAME}/${app.getVersion()}`,
       },
-      signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.any([
+        AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+        this.lifetimeController.signal,
+      ]),
     });
 
     if (!response.ok) {
@@ -489,36 +572,41 @@ class UpdaterService {
         status: response.status,
         statusText: response.statusText,
       });
-      return null;
+      throw new Error(`GitHub release request failed (${response.status})`);
     }
 
-    return (await response.json()) as GitHubRelease;
+    return response.json();
   }
 
   /**
-   * Fetch a bounded list of recent non-draft, non-prerelease GitHub releases.
+   * Fetch a bounded list of published GitHub releases for the active channel.
    */
-  private async fetchRecentReleases(): Promise<GitHubRelease[]> {
-    const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=${RECENT_RELEASES_LIMIT}`;
+  private async fetchRecentReleases(
+    limit = RECENT_RELEASES_LIMIT,
+  ): Promise<GitHubRelease[]> {
+    const pageSize =
+      this.updateChannel === "beta" ? BETA_RELEASES_LIMIT : limit;
+    const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=${pageSize}`;
 
-    const response = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github.v3+json",
-        "User-Agent": `${APP_NAME}/${app.getVersion()}`,
-      },
-      signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
-    });
-
-    if (!response.ok) {
-      logWarn(UPDATER_LOG_SCOPE, "GitHub API responded with an error", {
-        status: response.status,
-        statusText: response.statusText,
-      });
-      return [];
+    const payload = z
+      .array(z.unknown())
+      .max(BETA_RELEASES_LIMIT)
+      .parse(await this.fetchReleaseData(url));
+    const releases: GitHubRelease[] = [];
+    for (const candidate of payload) {
+      const parsed = GitHubReleaseSchema.safeParse(candidate);
+      if (parsed.success && this.isReleaseInChannel(parsed.data))
+        releases.push(parsed.data);
     }
+    return releases.slice(0, limit);
+  }
 
-    const releases = (await response.json()) as GitHubRelease[];
-    return releases.filter((release) => !release.draft && !release.prerelease);
+  private isReleaseInChannel(release: GitHubRelease): boolean {
+    const version = valid(release.tag_name.replace(/^v/, ""));
+    if (release.draft || !version) return false;
+    const suffix = prerelease(version);
+    if (!suffix) return !release.prerelease;
+    return this.updateChannel === "beta" && suffix[0] === "beta";
   }
 
   /**
@@ -562,10 +650,24 @@ class UpdaterService {
    * Send download progress to the renderer.
    */
   private sendProgress(progress: DownloadProgress): void {
-    this.mainWindow?.webContents.send(
-      UpdaterChannel.OnDownloadProgress,
-      progress,
-    );
+    this.downloadProgress = progress;
+    this.sendState();
+  }
+
+  private failUpdate(): void {
+    this.updateStatus = "error";
+    this.updateError = "Could not check or download updates. Try again.";
+    this.sendState();
+  }
+
+  private sendState(): void {
+    const state: UpdaterState = {
+      updateInfo: this.lastUpdateInfo,
+      status: this.updateStatus,
+      error: this.updateError,
+      downloadProgress: this.downloadProgress,
+    };
+    this.mainWindow?.webContents.send(UpdaterChannel.OnStateChanged, state);
   }
 
   /**
@@ -575,7 +677,9 @@ class UpdaterService {
   private parseVersionFromName(releaseName: string | null): string {
     if (!releaseName) return "0.0.0";
 
-    const match = releaseName.match(/(\d+\.\d+\.\d+)/);
+    const match = releaseName.match(
+      /(\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?)/,
+    );
     return match?.[1] ?? releaseName;
   }
 
@@ -617,7 +721,9 @@ class UpdaterService {
       return value;
     }
 
-    return GITHUB_RELEASES_URL;
+    return this.updateChannel === "beta"
+      ? `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`
+      : GITHUB_RELEASES_URL;
   }
 
   // ─── Release body parsing ─────────────────────────────────────────────
@@ -820,10 +926,6 @@ class UpdaterService {
   }
 
   /**
-   * Compare two semver strings. Returns true if `latest` is newer than
-   * `current`.
-   */
-  /**
    * Return a numeric priority for a change-type header so we can compare them.
    * Higher number = more significant change type.
    */
@@ -835,18 +937,10 @@ class UpdaterService {
     return 0;
   }
 
+  /** Returns true when both versions are valid and latest is newer. */
   private isNewerVersion(current: string, latest: string): boolean {
-    const parseSemver = (v: string) =>
-      v.split(".").map((n) => Number.parseInt(n, 10));
-
-    const [curMajor = 0, curMinor = 0, curPatch = 0] = parseSemver(current);
-    const [latMajor = 0, latMinor = 0, latPatch = 0] = parseSemver(latest);
-
-    if (latMajor !== curMajor) return latMajor > curMajor;
-    if (latMinor !== curMinor) return latMinor > curMinor;
-    return latPatch > curPatch;
+    return Boolean(valid(current) && valid(latest) && gt(latest, current));
   }
 }
 
-export type { DownloadProgress, UpdateInfo, UpdateStatus };
 export { UpdaterService };

@@ -1,195 +1,161 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
-  DownloadProgress,
   UpdateInfo,
-} from "~/main/modules/updater/Updater.service";
+  UpdaterState,
+} from "~/main/modules/updater/Updater.dto";
 import type { BoundStore } from "~/renderer/store/store.types";
 import { createBoundStoreForTests } from "~/renderer/test/createBoundStoreForTests";
 
 import { createUpdaterSlice } from "./Updater.slice";
 
 const updateInfo: UpdateInfo = {
-  currentVersion: "0.1.0",
-  downloadUrl: null,
-  latestVersion: "0.2.0",
+  currentVersion: "1.0.0",
+  latestVersion: "1.1.0-beta.3",
   manualDownload: false,
-  publishedAt: "2026-06-18T00:00:00.000Z",
-  releaseName: "v0.2.0",
+  publishedAt: "2026-12-10T00:00:00.000Z",
+  releaseName: "v1.1.0-beta.3",
   releaseNotes: "Changes",
   releaseUrl:
-    "https://github.com/navali-creations/hinekora/releases/tag/v0.2.0",
+    "https://github.com/navali-creations/hinekora/releases/tag/v1.1.0-beta.3",
   updateAvailable: true,
 };
-
 function createTestStore() {
   return createBoundStoreForTests(
     (set, get, api) =>
       createUpdaterSlice(set, get, api) as unknown as BoundStore,
   );
 }
-
 describe("Updater slice", () => {
   const checkForUpdates = vi.fn();
   const installUpdate = vi.fn();
-  const unsubscribeAvailable = vi.fn();
-  const unsubscribeProgress = vi.fn();
-  let availableListener: ((info: UpdateInfo) => void) | null = null;
-  let progressListener: ((progress: DownloadProgress) => void) | null = null;
-
+  const unsubscribe = vi.fn();
+  let listener: (state: UpdaterState) => void;
+  const emit = (state: Partial<UpdaterState> = {}) =>
+    listener({
+      updateInfo: null,
+      status: "idle",
+      error: null,
+      downloadProgress: { percent: 0, totalBytes: 0, transferredBytes: 0 },
+      ...state,
+    });
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    availableListener = null;
-    progressListener = null;
-    checkForUpdates.mockResolvedValue(updateInfo);
+    checkForUpdates.mockResolvedValue(undefined);
     installUpdate.mockResolvedValue({ success: true });
-
     Object.defineProperty(window, "electron", {
       configurable: true,
       value: {
         updater: {
           checkForUpdates,
           installUpdate,
-          onDownloadProgress: vi.fn(
-            (listener: (progress: DownloadProgress) => void) => {
-              progressListener = listener;
-              return unsubscribeProgress;
-            },
-          ),
-          onUpdateAvailable: vi.fn((listener: (info: UpdateInfo) => void) => {
-            availableListener = listener;
-            return unsubscribeAvailable;
+          onStateChanged: vi.fn((callback: typeof listener) => {
+            listener = callback;
+            return unsubscribe;
           }),
         },
       },
     });
   });
-
-  it("checks for updates, dismisses, and ignores no-update results", async () => {
+  it("applies authoritative progress, ready, and no-update snapshots and unsubscribes", async () => {
     const store = createTestStore();
-
+    const stop = store.getState().updater.startListening();
     await store.getState().updater.checkForUpdates();
-    store.getState().updater.dismiss();
-
-    expect(store.getState().updater).toMatchObject({
-      isDismissed: true,
-      updateAvailable: true,
+    expect(checkForUpdates).toHaveBeenCalledOnce();
+    emit({
       updateInfo,
+      status: "downloading",
+      downloadProgress: { percent: 50, totalBytes: 100, transferredBytes: 50 },
     });
-
-    checkForUpdates.mockResolvedValueOnce({
-      ...updateInfo,
-      updateAvailable: false,
-    });
-    await store.getState().updater.checkForUpdates();
-    expect(store.getState().updater.updateInfo).toBe(updateInfo);
-
-    checkForUpdates.mockResolvedValueOnce(null);
-    await store.getState().updater.checkForUpdates();
-    expect(store.getState().updater.updateInfo).toBe(updateInfo);
-  });
-
-  it("logs failed update checks", async () => {
-    const store = createTestStore();
-    checkForUpdates.mockRejectedValueOnce(new Error("offline"));
-
-    await store.getState().updater.checkForUpdates();
-
-    expect(console.error).toHaveBeenCalledWith(
-      "[Updater] Failed to check for updates:",
-      expect.any(Error),
-    );
-  });
-
-  it("installs ready updates and stores install failures", async () => {
-    const store = createTestStore();
-    store.setState((state) => ({
-      updater: {
-        ...state.updater,
-        status: "ready",
-      },
-    }));
-
-    await store.getState().updater.downloadAndInstall();
-
-    expect(installUpdate).toHaveBeenCalled();
     expect(store.getState().updater).toMatchObject({
-      error: null,
+      updateInfo,
+      updateAvailable: true,
+      status: "downloading",
+      downloadProgress: { percent: 50 },
+    });
+    emit({ updateInfo, status: "ready" });
+    expect(store.getState().updater.status).toBe("ready");
+    emit();
+    expect(store.getState().updater).toMatchObject({
+      updateInfo: null,
+      updateAvailable: false,
+      status: "idle",
+    });
+    stop();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+  it("preserves dismissal for the same version but reopens for new versions and errors", () => {
+    const store = createTestStore();
+    store.getState().updater.startListening();
+    emit();
+    store.getState().updater.dismiss();
+    emit();
+    expect(store.getState().updater.isDismissed).toBe(true);
+    emit({ updateInfo, status: "ready" });
+    expect(store.getState().updater.isDismissed).toBe(false);
+    store.getState().updater.dismiss();
+    emit({ updateInfo, status: "ready" });
+    expect(store.getState().updater.isDismissed).toBe(true);
+    emit({
+      updateInfo: { ...updateInfo, latestVersion: "1.1.0-beta.4" },
       status: "ready",
     });
-
-    store.setState((state) => ({
-      updater: {
-        ...state.updater,
-        status: "ready",
-      },
-    }));
-    installUpdate
-      .mockResolvedValueOnce({ success: false, error: "blocked" })
-      .mockResolvedValueOnce({ success: false });
-
-    await store.getState().updater.downloadAndInstall();
+    expect(store.getState().updater.isDismissed).toBe(false);
+    store.getState().updater.dismiss();
+    emit({ status: "error", error: "Try again" });
     expect(store.getState().updater).toMatchObject({
-      error: "blocked",
       status: "error",
+      error: "Try again",
+      isDismissed: false,
+      updateInfo: null,
     });
-
-    store.setState((state) => ({
-      updater: {
-        ...state.updater,
-        status: "ready",
-      },
-    }));
-    await store.getState().updater.downloadAndInstall();
-    expect(store.getState().updater.error).toBe("Install failed");
   });
-
-  it("retries update checks unless already downloading", async () => {
+  it("surfaces IPC check failures without leaking internal errors and retries", async () => {
     const store = createTestStore();
-
-    await store.getState().updater.downloadAndInstall();
-    expect(store.getState().updater.updateAvailable).toBe(true);
-
-    checkForUpdates.mockResolvedValueOnce(null);
-    await store.getState().updater.downloadAndInstall();
-    expect(store.getState().updater.status).toBe("idle");
-
-    store.setState((state) => ({
-      updater: {
-        ...state.updater,
-        status: "downloading",
-      },
-    }));
-    checkForUpdates.mockClear();
-    await store.getState().updater.downloadAndInstall();
-    expect(checkForUpdates).not.toHaveBeenCalled();
-  });
-
-  it("stores retry errors and listens for update events", async () => {
-    const store = createTestStore();
-    checkForUpdates.mockRejectedValueOnce(new Error("offline"));
-
-    await store.getState().updater.downloadAndInstall();
+    store.getState().updater.startListening();
+    store.getState().updater.dismiss();
+    checkForUpdates.mockRejectedValueOnce(new Error("secret filesystem path"));
+    await store.getState().updater.checkForUpdates();
     expect(store.getState().updater).toMatchObject({
-      error: "Failed to check for updates",
       status: "error",
+      error: "Could not check for updates. Try again.",
+      isDismissed: false,
     });
-
-    const stopListening = store.getState().updater.startListening();
-    availableListener?.(updateInfo);
-    progressListener?.({ percent: 50, totalBytes: 100, transferredBytes: 50 });
-    expect(store.getState().updater.status).toBe("downloading");
-
-    progressListener?.({
-      percent: 100,
-      totalBytes: 100,
-      transferredBytes: 100,
+    await store.getState().updater.downloadAndInstall();
+    expect(checkForUpdates).toHaveBeenCalledTimes(2);
+    expect(store.getState().updater).toMatchObject({
+      status: "idle",
+      error: null,
     });
-    stopListening();
-
+    emit({ status: "downloading" });
+    await store.getState().updater.downloadAndInstall();
+    expect(checkForUpdates).toHaveBeenCalledTimes(2);
+  });
+  it("installs ready updates and reports structured and rejected install failures", async () => {
+    const store = createTestStore();
+    store.getState().updater.startListening();
+    emit({ updateInfo, status: "ready" });
+    await store.getState().updater.downloadAndInstall();
+    expect(installUpdate).toHaveBeenCalledOnce();
     expect(store.getState().updater.status).toBe("ready");
-    expect(unsubscribeAvailable).toHaveBeenCalled();
-    expect(unsubscribeProgress).toHaveBeenCalled();
+    for (const result of [
+      { success: false, error: "blocked" },
+      { success: false },
+    ]) {
+      emit({ updateInfo, status: "ready" });
+      installUpdate.mockResolvedValueOnce(result);
+      await store.getState().updater.downloadAndInstall();
+      expect(store.getState().updater).toMatchObject({
+        status: "error",
+        error: result.error ?? "Install failed",
+      });
+    }
+    emit({ updateInfo, status: "ready" });
+    installUpdate.mockRejectedValueOnce(new Error("private error"));
+    await store.getState().updater.downloadAndInstall();
+    expect(store.getState().updater).toMatchObject({
+      status: "error",
+      error: "Install failed",
+    });
   });
 });

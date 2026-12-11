@@ -1,8 +1,9 @@
 import type {
   DownloadProgress,
   UpdateInfo,
+  UpdaterState,
   UpdateStatus,
-} from "~/main/modules/updater/Updater.service";
+} from "~/main/modules/updater/Updater.dto";
 import type { BoundStoreStateCreator } from "~/renderer/store/store.types";
 
 export interface UpdaterSlice {
@@ -27,12 +28,6 @@ type UpdaterStateUpdate = Partial<
   >
 >;
 
-const initialDownloadProgress: DownloadProgress = {
-  percent: 0,
-  transferredBytes: 0,
-  totalBytes: 0,
-};
-
 export const createUpdaterSlice: BoundStoreStateCreator<UpdaterSlice> = (
   set,
   get,
@@ -47,125 +42,73 @@ export const createUpdaterSlice: BoundStoreStateCreator<UpdaterSlice> = (
     );
   };
 
+  const handleStateChanged = (state: UpdaterState) => {
+    const previous = get().updater;
+    setUpdater(
+      {
+        ...state,
+        updateAvailable: state.updateInfo?.updateAvailable ?? false,
+        isDismissed:
+          state.error !== null ||
+          previous.updateInfo?.latestVersion !== state.updateInfo?.latestVersion
+            ? false
+            : previous.isDismissed,
+      },
+      "updaterSlice/onStateChanged",
+    );
+  };
+
   return {
     updater: {
       updateInfo: null,
       updateAvailable: false,
       isDismissed: false,
       status: "idle",
-      downloadProgress: initialDownloadProgress,
+      downloadProgress: { percent: 0, transferredBytes: 0, totalBytes: 0 },
       error: null,
-
       checkForUpdates: async () => {
         try {
-          const info = await window.electron.updater.checkForUpdates();
-          if (!info?.updateAvailable) {
-            return;
-          }
-
-          setUpdater(
-            {
-              updateInfo: info,
-              updateAvailable: true,
-              isDismissed: false,
-              status: "idle",
-              error: null,
-            },
-            "updaterSlice/checkForUpdates",
-          );
-        } catch (error) {
-          console.error("[Updater] Failed to check for updates:", error);
-        }
-      },
-
-      downloadAndInstall: async () => {
-        const { status } = get().updater;
-
-        if (status === "ready") {
-          setUpdater({ error: null }, "updaterSlice/installUpdate");
-
-          const installResult = await window.electron.updater.installUpdate();
-          if (!installResult.success) {
-            setUpdater(
-              {
-                status: "error",
-                error: installResult.error ?? "Install failed",
-              },
-              "updaterSlice/installUpdateError",
-            );
-          }
-          return;
-        }
-
-        if (status === "downloading") {
-          return;
-        }
-
-        setUpdater(
-          {
-            error: null,
-            status: "idle",
-          },
-          "updaterSlice/retryCheck",
-        );
-
-        try {
-          const info = await window.electron.updater.checkForUpdates();
-          if (info?.updateAvailable) {
-            setUpdater(
-              {
-                updateInfo: info,
-                updateAvailable: true,
-              },
-              "updaterSlice/retryCheckResult",
-            );
-          }
-        } catch (error) {
-          console.error("[Updater] Retry check failed:", error);
+          await window.electron.updater.checkForUpdates();
+        } catch {
           setUpdater(
             {
               status: "error",
-              error: "Failed to check for updates",
+              error: "Could not check for updates. Try again.",
+              isDismissed: false,
             },
-            "updaterSlice/retryCheckError",
+            "updaterSlice/checkError",
           );
         }
       },
-
+      downloadAndInstall: async () => {
+        const { status } = get().updater;
+        if (status === "downloading") return;
+        if (status === "ready") {
+          setUpdater({ error: null }, "updaterSlice/installUpdate");
+          try {
+            const result = await window.electron.updater.installUpdate();
+            if (!result.success) {
+              setUpdater(
+                { status: "error", error: result.error ?? "Install failed" },
+                "updaterSlice/installError",
+              );
+            }
+          } catch {
+            setUpdater(
+              { status: "error", error: "Install failed" },
+              "updaterSlice/installError",
+            );
+          }
+          return;
+        }
+        setUpdater({ error: null, status: "idle" }, "updaterSlice/retryCheck");
+        await get().updater.checkForUpdates();
+      },
       dismiss: () => {
         setUpdater({ isDismissed: true }, "updaterSlice/dismiss");
       },
-
-      startListening: () => {
-        const cleanups = [
-          window.electron.updater.onUpdateAvailable((info) => {
-            setUpdater(
-              {
-                updateInfo: info,
-                updateAvailable: true,
-                isDismissed: false,
-                status: "ready",
-              },
-              "updaterSlice/onUpdateAvailable",
-            );
-          }),
-          window.electron.updater.onDownloadProgress((progress) => {
-            setUpdater(
-              {
-                downloadProgress: progress,
-                status: progress.percent < 100 ? "downloading" : "ready",
-              },
-              "updaterSlice/onDownloadProgress",
-            );
-          }),
-        ];
-
-        return () => {
-          for (const cleanup of cleanups) {
-            cleanup();
-          }
-        };
-      },
+      startListening: () =>
+        window.electron.updater.onStateChanged(handleStateChanged),
     },
   };
 };

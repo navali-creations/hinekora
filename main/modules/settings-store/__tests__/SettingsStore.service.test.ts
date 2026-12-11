@@ -40,6 +40,19 @@ vi.mock("electron", () => ({
 }));
 
 describe("SettingsStoreService", () => {
+  it("defaults to stable updates, persists beta across restarts, and rejects invalid channels", () => {
+    DatabaseService.getInstance(":memory:");
+    const service = new SettingsStoreService();
+    expect(service.get().appUpdateChannel).toBe("stable");
+    service.update({ appUpdateChannel: "beta" });
+    expect(new SettingsStoreService().get().appUpdateChannel).toBe("beta");
+    expect(() =>
+      service.update({ appUpdateChannel: "alpha" } as never),
+    ).toThrow();
+    expect(new SettingsStoreService().get().appUpdateChannel).toBe("beta");
+    service.update({ appUpdateChannel: "stable" });
+    expect(new SettingsStoreService().get().appUpdateChannel).toBe("stable");
+  });
   it("persists workflow graphs and rejects invalid category links without replacing saved rules", () => {
     DatabaseService.getInstance(":memory:");
     const service = new SettingsStoreService();

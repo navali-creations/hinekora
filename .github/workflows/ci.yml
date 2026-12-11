@@ -162,8 +162,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache-version: ${{ env.NODE_MODULES_CACHE_VERSION }}
 
-      - name: Run renderer tests
-        run: pnpm test:renderer
+      - name: Run renderer tests with slice coverage
+        run: pnpm test:renderer:slices:coverage
 
   test-e2e:
     name: Browser E2E Tests

@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { FiDownload, FiExternalLink, FiRefreshCw } from "react-icons/fi";
 
 import { useUpdaterShallow } from "~/renderer/store";
@@ -28,12 +29,9 @@ function UpdateIndicator() {
     void downloadAndInstall();
   };
 
-  if (!updateAvailable || isDismissed || !updateInfo) {
+  if (isDismissed) {
     return null;
   }
-
-  const isManual = updateInfo.manualDownload;
-  const Icon = isManual ? FiExternalLink : FiDownload;
 
   if (status === "downloading") {
     const isIndeterminate = downloadProgress.percent < 0;
@@ -70,7 +68,7 @@ function UpdateIndicator() {
       >
         <button
           type="button"
-          className={`${buttonClass} text-error`}
+          className={clsx(buttonClass, "text-error")}
           title="Retry update"
           onClick={handleDownloadAndInstall}
         >
@@ -79,6 +77,10 @@ function UpdateIndicator() {
       </div>
     );
   }
+
+  if (!updateAvailable || !updateInfo) return null;
+  const isManual = updateInfo.manualDownload;
+  const Icon = isManual ? FiExternalLink : FiDownload;
 
   const tooltip =
     status === "ready" && !isManual ? "Restart to update" : "View release";
@@ -95,7 +97,7 @@ function UpdateIndicator() {
     >
       <button
         type="button"
-        className={`${buttonClass} animate-pulse text-success`}
+        className={clsx(buttonClass, "animate-pulse text-success")}
         title={title}
         onClick={handleDownloadAndInstall}
       >

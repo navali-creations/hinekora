@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Expected package.json version to publish, for example 0.1.0"
+        description: "Expected package.json version to publish, for example 1.1.0 or 1.1.0-beta.1"
         required: false
         type: string
       force:
@@ -34,6 +34,7 @@ jobs:
     outputs:
       should_publish: ${{ steps.check.outputs.should_publish }}
       version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -49,6 +50,12 @@ jobs:
           CURRENT_VERSION=$(node -p "require('./package.json').version")
           echo "Current version: $CURRENT_VERSION"
           echo "Force publish: $FORCE_PUBLISH"
+
+          if [[ "${CURRENT_VERSION%%+*}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
 
           git show HEAD~1:package.json > /tmp/prev-package.json 2>/dev/null || echo '{"version":"0.0.0"}' > /tmp/prev-package.json
           PREVIOUS_VERSION=$(node -p "require('/tmp/prev-package.json').version")
@@ -265,6 +272,8 @@ jobs:
         with:
           tag_name: v${{ needs.check-version.outputs.version }}
           name: Hinekora v${{ needs.check-version.outputs.version }}
+          prerelease: ${{ needs.check-version.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.check-version.outputs.prerelease == 'true' && 'false' || 'true' }}
           body: ${{ steps.changelog.outputs.notes }}
           files: artifacts/**/*
         env:

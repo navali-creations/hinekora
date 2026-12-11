@@ -46,6 +46,18 @@ describe("SavedEdits slice utilities", () => {
   it("detects sequential append queries", () => {
     expect(
       areSavedEditsLibraryAppendQueries({
+        current: { pageIndex: 0 },
+        next: { pageIndex: 1 },
+      }),
+    ).toBe(true);
+    expect(
+      areSavedEditsLibraryAppendQueries({
+        current: { pageIndex: 0, pageSize: 5 },
+        next: { pageIndex: 1 },
+      }),
+    ).toBe(false);
+    expect(
+      areSavedEditsLibraryAppendQueries({
         current: {
           game: "poe2",
           league: "Standard",

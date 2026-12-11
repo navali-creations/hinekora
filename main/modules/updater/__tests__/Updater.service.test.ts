@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockIpcMainHandlers } from "~/main/test/ipc";
 import { isWindowsOS } from "~/main/utils/platform";
 
+import type { AppUpdateChannel } from "~/types";
 import { UpdaterChannel } from "../Updater.channels";
 import { UpdaterService } from "../Updater.service";
 
@@ -19,11 +20,21 @@ const electronMocks = vi.hoisted(() => {
       listeners.set(event, [...(listeners.get(event) ?? []), listener]);
       return autoUpdater;
     }),
+    removeListener: vi.fn(
+      (event: string, listener: (...args: unknown[]) => void) => {
+        listeners.set(
+          event,
+          (listeners.get(event) ?? []).filter((entry) => entry !== listener),
+        );
+        return autoUpdater;
+      },
+    ),
     quitAndInstall: vi.fn(),
     reset: () => {
       listeners.clear();
       autoUpdater.checkForUpdates.mockReset();
       autoUpdater.on.mockClear();
+      autoUpdater.removeListener.mockClear();
       autoUpdater.quitAndInstall.mockReset();
       autoUpdater.setFeedURL.mockReset();
     },
@@ -42,6 +53,18 @@ const electronMocks = vi.hoisted(() => {
 const fsMocks = vi.hoisted(() => ({
   existsSync: vi.fn(),
   readFileSync: vi.fn(),
+}));
+
+const settingsMocks = vi.hoisted(() => ({
+  channel: "stable" as AppUpdateChannel,
+}));
+
+vi.mock("~/main/modules/settings-store/SettingsStore.service", () => ({
+  SettingsStoreService: {
+    getInstance: () => ({
+      get: () => ({ appUpdateChannel: settingsMocks.channel }),
+    }),
+  },
 }));
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -121,7 +144,45 @@ function createJsonFetch(payload: unknown, ok = true): typeof fetch {
   }) as unknown as typeof fetch;
 }
 
+function githubRelease(version: string, extra: Record<string, unknown> = {}) {
+  return {
+    tag_name: `v${version}`,
+    name: `Hinekora v${version}`,
+    html_url: `https://github.com/navali-creations/hinekora/releases/tag/v${version}`,
+    body: "Beta release notes",
+    published_at: "2026-12-10T10:00:00.000Z",
+    prerelease: version.includes("-"),
+    assets: [{ name: "RELEASES" }, { name: `hinekora-${version}-full.nupkg` }],
+    ...extra,
+  };
+}
+
+function createBetaUpdater(
+  platform: NodeJS.Platform = "win32",
+  squirrelInstalled = true,
+) {
+  vi.useFakeTimers();
+  setPlatform(platform);
+  mockIpcMainHandlers();
+  electronMocks.isPackaged = true;
+  electronMocks.getVersion.mockReturnValue("1.1.0-beta.2");
+  fsMocks.existsSync.mockReturnValue(squirrelInstalled);
+  settingsMocks.channel = "beta";
+  const service = new UpdaterService();
+  const send = vi.fn();
+  service.initialize(createWindow(send));
+  const internals = service as unknown as {
+    checkForUpdatesViaGitHub(): Promise<void>;
+    fetchLatestRelease(): Promise<ReturnType<typeof githubRelease> | null>;
+    fetchRecentReleases(): Promise<Array<ReturnType<typeof githubRelease>>>;
+    updateStatus: string;
+    lastUpdateInfo: { latestVersion: string } | null;
+  };
+  return { service, internals, send };
+}
+
 afterEach(() => {
+  settingsMocks.channel = "stable";
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -148,6 +209,204 @@ afterEach(() => {
     ._instance;
 });
 
+describe("UpdaterService beta channel", () => {
+  it("selects the highest beta version by semver and excludes drafts and other prerelease channels", async () => {
+    const fetchMock = createJsonFetch([
+      githubRelease("2.0.0-alpha.1"),
+      githubRelease("2.0.0-beta.1", { draft: true }),
+      githubRelease("1.1.0-beta.2"),
+      githubRelease("1.1.0-beta.10"),
+      githubRelease("invalid"),
+      githubRelease("3.0.0", { prerelease: true }),
+      githubRelease("1.0.0"),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const { internals } = createBetaUpdater();
+
+    await expect(internals.fetchLatestRelease()).resolves.toMatchObject({
+      tag_name: "v1.1.0-beta.10",
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/releases?per_page=100"),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("promotes beta users to a newer stable release", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createJsonFetch([githubRelease("1.1.0-beta.10"), githubRelease("1.1.0")]),
+    );
+    const { internals } = createBetaUpdater();
+    await expect(internals.fetchLatestRelease()).resolves.toMatchObject({
+      tag_name: "v1.1.0",
+    });
+  });
+
+  it("downloads Windows beta updates from the release Squirrel feed and keeps GitHub metadata", async () => {
+    vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.10")]));
+    const { service, internals, send } = createBetaUpdater();
+    expect(electronMocks.autoUpdater.setFeedURL).not.toHaveBeenCalled();
+
+    await internals.checkForUpdatesViaGitHub();
+
+    expect(electronMocks.autoUpdater.setFeedURL).toHaveBeenCalledWith({
+      url: "https://github.com/navali-creations/hinekora/releases/download/v1.1.0-beta.10",
+    });
+    expect(
+      electronMocks.autoUpdater.checkForUpdates,
+    ).toHaveBeenCalledExactlyOnceWith();
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({ status: "downloading" }),
+    );
+    service.checkForUpdates();
+    expect(electronMocks.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+
+    electronMocks.autoUpdater.emit(
+      "update-downloaded",
+      {},
+      "Squirrel notes",
+      "1.1.0-beta10",
+      null,
+      "untrusted-url",
+    );
+    expect(send).toHaveBeenCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        updateInfo: expect.objectContaining({
+          latestVersion: "1.1.0-beta.10",
+          releaseNotes: "Beta release notes",
+          releaseUrl:
+            "https://github.com/navali-creations/hinekora/releases/tag/v1.1.0-beta.10",
+          manualDownload: false,
+        }),
+      }),
+    );
+    expect(service.installUpdate()).toEqual({ success: true });
+    expect(electronMocks.autoUpdater.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { assets: [] },
+    { assets: [{ name: "RELEASES" }] },
+    { assets: [{ name: "app-full.nupkg" }] },
+  ])("rejects incomplete native release assets: %j", async ({ assets }) => {
+    vi.stubGlobal(
+      "fetch",
+      createJsonFetch([githubRelease("1.1.0-beta.3", { assets })]),
+    );
+    const { internals } = createBetaUpdater();
+    await internals.checkForUpdatesViaGitHub();
+    expect(electronMocks.autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+    expect(internals.updateStatus).toBe("error");
+    expect(internals.lastUpdateInfo).toMatchObject({
+      latestVersion: "1.1.0-beta.3",
+    });
+  });
+
+  it("retries safely if Squirrel throws while checking", async () => {
+    vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.3")]));
+    const { internals } = createBetaUpdater();
+    electronMocks.autoUpdater.checkForUpdates.mockImplementationOnce(() => {
+      throw new Error("download failed");
+    });
+    await internals.checkForUpdatesViaGitHub();
+    expect(internals.updateStatus).toBe("error");
+    await internals.checkForUpdatesViaGitHub();
+    expect(electronMocks.autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not run concurrent API checks", async () => {
+    let resolveFetch!: (value: unknown) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { service, internals } = createBetaUpdater();
+    const check = internals.checkForUpdatesViaGitHub();
+    service.checkForUpdates();
+    await internals.checkForUpdatesViaGitHub();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolveFetch({ ok: true, json: async () => [] });
+    await check;
+  });
+
+  it.each(["linux", "darwin"] as const)(
+    "offers a manual beta download on %s",
+    async (platform) => {
+      vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.10")]));
+      const { service, internals, send } = createBetaUpdater(platform);
+      await internals.checkForUpdatesViaGitHub();
+      expect(send).toHaveBeenCalledWith(
+        UpdaterChannel.OnStateChanged,
+        expect.objectContaining({
+          updateInfo: expect.objectContaining({ manualDownload: true }),
+        }),
+      );
+      expect(service.installUpdate()).toEqual({ success: true });
+      expect(electronMocks.openExternal).toHaveBeenCalledWith(
+        "https://github.com/navali-creations/hinekora/releases/tag/v1.1.0-beta.10",
+      );
+      expect(electronMocks.autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+    },
+  );
+
+  it("offers manual downloads for a Windows beta installation without Squirrel", async () => {
+    vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.10")]));
+    const { service, internals } = createBetaUpdater("win32", false);
+    await internals.checkForUpdatesViaGitHub();
+    expect(service.installUpdate()).toEqual({ success: true });
+    expect(electronMocks.openExternal).toHaveBeenCalledWith(
+      "https://github.com/navali-creations/hinekora/releases/tag/v1.1.0-beta.10",
+    );
+  });
+
+  it("keeps the active channel until restart", async () => {
+    vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.10")]));
+    const { internals } = createBetaUpdater();
+    settingsMocks.channel = "stable";
+    await expect(internals.fetchLatestRelease()).resolves.toMatchObject({
+      tag_name: "v1.1.0-beta.10",
+    });
+  });
+
+  it("keeps a beta build up to date if no newer release exists", async () => {
+    vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.1")]));
+    const { internals, send } = createBetaUpdater();
+    await internals.checkForUpdatesViaGitHub();
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({ status: "idle", updateInfo: null }),
+    );
+    expect(electronMocks.autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it("handles an empty beta channel", async () => {
+    vi.stubGlobal("fetch", createJsonFetch([]));
+    const { internals } = createBetaUpdater();
+    await expect(internals.fetchLatestRelease()).resolves.toBeNull();
+  });
+
+  it.each(["1.1.0-beta.1", "1.1.0"])(
+    "does not offer an untrusted prerelease through the stable endpoint: %s",
+    async (version) => {
+      vi.stubGlobal(
+        "fetch",
+        createJsonFetch(githubRelease(version, { prerelease: true })),
+      );
+      const service = createPackagedLinuxUpdater();
+      const internals = service as unknown as {
+        fetchLatestRelease(): Promise<unknown>;
+      };
+      await expect(internals.fetchLatestRelease()).resolves.toBeNull();
+    },
+  );
+});
+
 describe("UpdaterService parsing helpers", () => {
   it("compares semantic versions", () => {
     const service = new UpdaterService();
@@ -164,6 +423,22 @@ describe("UpdaterService parsing helpers", () => {
     expect(internals.parseVersionFromName("Hinekora v2.3.4")).toBe("2.3.4");
     expect(internals.parseVersionFromName(null)).toBe("0.0.0");
     expect(internals.parseVersionFromName("latest")).toBe("latest");
+    expect(internals.isNewerVersion("1.1.0-beta.2", "1.1.0-beta.10")).toBe(
+      true,
+    );
+    expect(internals.isNewerVersion("1.1.0-beta.10", "1.1.0-beta.2")).toBe(
+      false,
+    );
+    expect(internals.isNewerVersion("1.1.0-beta.10", "1.1.0")).toBe(true);
+    expect(internals.isNewerVersion("1.1.0", "1.1.0-beta.11")).toBe(false);
+    expect(internals.isNewerVersion("1.1.0+build.1", "1.1.0+build.2")).toBe(
+      false,
+    );
+    expect(internals.isNewerVersion("invalid", "1.1.0")).toBe(false);
+    expect(internals.isNewerVersion("1.0.0", "invalid")).toBe(false);
+    expect(internals.parseVersionFromName("Hinekora v1.1.0-beta.10")).toBe(
+      "1.1.0-beta.10",
+    );
   });
 
   it("parses changelog releases, rich entries, subitems, and markdown content", () => {
@@ -441,7 +716,7 @@ Second paragraph
     });
     const checkForUpdates = vi
       .spyOn(service, "checkForUpdates")
-      .mockReturnValue(null);
+      .mockReturnValue(undefined);
     const firstWindow = createWindow();
     const secondWindow = createWindow();
 
@@ -451,7 +726,7 @@ Second paragraph
     expect(
       (service as unknown as { mainWindow: Electron.BrowserWindow }).mainWindow,
     ).toBe(secondWindow);
-    expect(handle).toHaveBeenCalledTimes(6);
+    expect(handle).toHaveBeenCalledTimes(4);
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
@@ -483,7 +758,7 @@ Second paragraph
     });
     const checkForUpdates = vi
       .spyOn(service, "checkForUpdates")
-      .mockReturnValue(null);
+      .mockReturnValue(undefined);
 
     service.initialize(createWindow());
     service.destroy();
@@ -506,7 +781,7 @@ Second paragraph
     expect(electronMocks.autoUpdater.setFeedURL).toHaveBeenCalledWith({
       url: expect.stringContaining("/win32-"),
     });
-    expect(handle).toHaveBeenCalledTimes(6);
+    expect(handle).toHaveBeenCalledTimes(4);
 
     const unsupported = new UpdaterService();
     setPlatform("freebsd");
@@ -533,7 +808,7 @@ Second paragraph
     service.initialize(createWindow());
 
     expect(electronMocks.autoUpdater.setFeedURL).not.toHaveBeenCalled();
-    expect(handle).toHaveBeenCalledTimes(6);
+    expect(handle).toHaveBeenCalledTimes(4);
   });
 
   it("checks GitHub releases on Linux and notifies the renderer when newer", async () => {
@@ -566,8 +841,10 @@ Second paragraph
       manualDownload: true,
     });
     expect(send).toHaveBeenCalledWith(
-      UpdaterChannel.OnUpdateAvailable,
-      expect.objectContaining({ latestVersion: "1.2.0" }),
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        updateInfo: expect.objectContaining({ latestVersion: "1.2.0" }),
+      }),
     );
   });
 
@@ -594,7 +871,10 @@ Second paragraph
     await internals.checkForUpdatesViaGitHub();
 
     expect(internals.lastUpdateInfo).toBeNull();
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({ status: "idle", updateInfo: null }),
+    );
   });
 
   it("handles GitHub fetch failures without update info", async () => {
@@ -609,8 +889,12 @@ Second paragraph
       lastUpdateInfo: unknown;
     };
 
-    await expect(internals.fetchLatestRelease()).resolves.toBeNull();
-    await expect(internals.fetchRecentReleases()).resolves.toEqual([]);
+    await expect(internals.fetchLatestRelease()).rejects.toThrow(
+      "GitHub release request failed (500)",
+    );
+    await expect(internals.fetchRecentReleases()).rejects.toThrow(
+      "GitHub release request failed (500)",
+    );
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(
         "WARN [updater] GitHub API responded with an error",
@@ -661,7 +945,7 @@ Second paragraph
     };
     internals.mainWindow = createWindow();
 
-    expect(service.checkForUpdates()).toBeNull();
+    expect(service.checkForUpdates()).toBeUndefined();
     await vi.waitFor(() => {
       expect(internals.lastUpdateInfo).toMatchObject({
         latestVersion: "1.1.0",
@@ -726,11 +1010,16 @@ Second paragraph
     electronMocks.autoUpdater.emit("checking-for-update");
     electronMocks.autoUpdater.emit("update-available");
     expect(internals.updateStatus).toBe("downloading");
-    expect(send).toHaveBeenCalledWith(UpdaterChannel.OnDownloadProgress, {
-      percent: -1,
-      totalBytes: 0,
-      transferredBytes: 0,
-    });
+    expect(send).toHaveBeenCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        downloadProgress: {
+          percent: -1,
+          totalBytes: 0,
+          transferredBytes: 0,
+        },
+      }),
+    );
 
     electronMocks.autoUpdater.emit(
       "update-downloaded",
@@ -749,14 +1038,21 @@ Second paragraph
       manualDownload: false,
     });
     expect(send).toHaveBeenCalledWith(
-      UpdaterChannel.OnUpdateAvailable,
-      expect.objectContaining({ latestVersion: "2.0.0" }),
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        updateInfo: expect.objectContaining({ latestVersion: "2.0.0" }),
+      }),
     );
-    expect(send).toHaveBeenCalledWith(UpdaterChannel.OnDownloadProgress, {
-      percent: 100,
-      totalBytes: 0,
-      transferredBytes: 0,
-    });
+    expect(send).toHaveBeenCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        downloadProgress: {
+          percent: 100,
+          totalBytes: 0,
+          transferredBytes: 0,
+        },
+      }),
+    );
 
     electronMocks.autoUpdater.emit("update-not-available");
     expect(internals.updateStatus).toBe("idle");
@@ -786,12 +1082,12 @@ Second paragraph
     const internals = service as unknown as { autoUpdaterConfigured: boolean };
     internals.autoUpdaterConfigured = true;
 
-    expect(service.checkForUpdates()).toBeNull();
+    expect(service.checkForUpdates()).toBeUndefined();
     expect(electronMocks.autoUpdater.checkForUpdates).toHaveBeenCalled();
 
     electronMocks.isPackaged = false;
     const devService = new UpdaterService();
-    expect(devService.checkForUpdates()).toBeNull();
+    expect(devService.checkForUpdates()).toBeUndefined();
   });
 
   it("handles native update checks that are unconfigured, unsupported, or failing", () => {
@@ -799,11 +1095,11 @@ Second paragraph
     electronMocks.isPackaged = true;
     electronMocks.getVersion.mockReturnValue("1.0.0");
     const unconfigured = new UpdaterService();
-    expect(unconfigured.checkForUpdates()).toBeNull();
+    expect(unconfigured.checkForUpdates()).toBeUndefined();
 
     setPlatform("freebsd");
     const unsupported = new UpdaterService();
-    expect(unsupported.checkForUpdates()).toBeNull();
+    expect(unsupported.checkForUpdates()).toBeUndefined();
 
     setPlatform("win32");
     electronMocks.autoUpdater.checkForUpdates.mockImplementation(() => {
@@ -823,7 +1119,7 @@ Second paragraph
       }
     ).lastUpdateInfo = { latestVersion: "2.0.0" };
 
-    expect(failing.checkForUpdates()).toEqual({ latestVersion: "2.0.0" });
+    expect(failing.checkForUpdates()).toBeUndefined();
   });
 
   it("detects Windows Squirrel Update.exe availability", () => {
@@ -954,11 +1250,9 @@ Second paragraph
       webContents: { send: vi.fn() },
     } as unknown as Electron.BrowserWindow);
 
-    expect(await handlers.get(UpdaterChannel.CheckForUpdates)?.({})).toBeNull();
-    expect(await handlers.get(UpdaterChannel.GetUpdateInfo)?.({})).toBeNull();
-    expect(await handlers.get(UpdaterChannel.DownloadUpdate)?.({})).toEqual({
-      success: true,
-    });
+    expect(
+      await handlers.get(UpdaterChannel.CheckForUpdates)?.({}),
+    ).toBeUndefined();
     expect(await handlers.get(UpdaterChannel.InstallUpdate)?.({})).toEqual({
       success: true,
     });
@@ -1021,25 +1315,7 @@ Second paragraph
       throw new Error("missing changelog");
     });
     const service = new UpdaterService();
-    const checkForUpdates = vi
-      .spyOn(service, "checkForUpdates")
-      .mockReturnValue(null);
     service.initialize(createWindow());
-
-    expect(await handlers.get(UpdaterChannel.DownloadUpdate)?.({})).toEqual({
-      success: true,
-    });
-    expect(checkForUpdates).toHaveBeenCalledTimes(1);
-
-    (
-      service as unknown as {
-        updateStatus: string;
-      }
-    ).updateStatus = "downloading";
-    expect(await handlers.get(UpdaterChannel.DownloadUpdate)?.({})).toEqual({
-      success: true,
-    });
-    expect(checkForUpdates).toHaveBeenCalledTimes(1);
 
     expect(await handlers.get(UpdaterChannel.GetRecentReleases)?.({})).toEqual(
       [],
@@ -1049,5 +1325,154 @@ Second paragraph
       releases: [],
       error: "missing changelog",
     });
+  });
+});
+
+describe("UpdaterService response validation and shutdown", () => {
+  it("skips malformed entries while keeping valid releases and normalizing null metadata", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createJsonFetch([
+        null,
+        {},
+        githubRelease("9.0.0-beta.1", { tag_name: 42 }),
+        githubRelease("8.0.0-beta.1", { assets: [{ name: null }] }),
+        githubRelease("1.1.0-beta.3", {
+          name: null,
+          body: null,
+          html_url: "javascript:alert(1)",
+        }),
+      ]),
+    );
+    const { service, internals, send } = createBetaUpdater("linux");
+    await internals.checkForUpdatesViaGitHub();
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        status: "ready",
+        updateInfo: expect.objectContaining({
+          latestVersion: "1.1.0-beta.3",
+          releaseNotes: "",
+          releaseUrl: "https://github.com/navali-creations/hinekora/releases",
+        }),
+      }),
+    );
+    expect(service.installUpdate()).toEqual({ success: true });
+    expect(electronMocks.openExternal).toHaveBeenCalledWith(
+      "https://github.com/navali-creations/hinekora/releases",
+    );
+  });
+  it.each([
+    null,
+    {},
+    Array.from({ length: 101 }, () => githubRelease("1.1.0-beta.3")),
+  ])("reports invalid release lists and recovers on retry", async (payload) => {
+    const fetchMock = createJsonFetch(payload);
+    vi.stubGlobal("fetch", fetchMock);
+    const { internals, send } = createBetaUpdater();
+    await internals.checkForUpdatesViaGitHub();
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        status: "error",
+        updateInfo: null,
+        error: expect.stringContaining("Try again"),
+      }),
+    );
+    vi.stubGlobal("fetch", createJsonFetch([githubRelease("1.1.0-beta.3")]));
+    await internals.checkForUpdatesViaGitHub();
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({ status: "downloading", error: null }),
+    );
+  });
+  it("rejects malformed stable releases and normalizes nullable metadata", async () => {
+    const service = createPackagedLinuxUpdater({ fetch: createJsonFetch({}) });
+    const internals = service as unknown as {
+      fetchLatestRelease(): Promise<unknown>;
+    };
+    await expect(internals.fetchLatestRelease()).rejects.toThrow(
+      "Invalid GitHub release response",
+    );
+    vi.stubGlobal(
+      "fetch",
+      createJsonFetch(githubRelease("1.1.0", { name: null, body: null })),
+    );
+    await expect(internals.fetchLatestRelease()).resolves.toMatchObject({
+      name: "",
+      body: "",
+    });
+  });
+  it.each(["resolve", "reject"])(
+    "aborts active requests and ignores late %s after shutdown",
+    async (outcome) => {
+      let resolveResponse!: (response: unknown) => void;
+      let rejectResponse!: (error: Error) => void;
+      const fetchMock = vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            resolveResponse = resolve;
+            rejectResponse = reject;
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const { service, internals, send } = createBetaUpdater();
+      const pending = internals.checkForUpdatesViaGitHub();
+      const signal = (
+        fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+      )[1].signal!;
+      service.destroy();
+      expect(signal.aborted).toBe(true);
+      if (outcome === "resolve")
+        resolveResponse({
+          ok: true,
+          json: async () => [githubRelease("1.1.0-beta.3")],
+        });
+      else rejectResponse(new Error("aborted"));
+      await pending;
+      await internals.checkForUpdatesViaGitHub();
+      service.checkForUpdates();
+      service.initialize(createWindow());
+      service.destroy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      expect(electronMocks.autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+      expect(electronMocks.autoUpdater.setFeedURL).not.toHaveBeenCalled();
+      expect(service.installUpdate()).toEqual({
+        success: false,
+        error: "Updater has stopped",
+      });
+      await expect(internals.fetchRecentReleases()).rejects.toThrow();
+    },
+  );
+  it("removes only its own native listeners and ignores native events after shutdown", () => {
+    const external = vi.fn();
+    electronMocks.autoUpdater.on("update-available", external);
+    const { service, send } = createBetaUpdater();
+    service.destroy();
+    service.destroy();
+    electronMocks.autoUpdater.emit("update-available");
+    electronMocks.autoUpdater.emit("update-downloaded", {}, "", "", null, "");
+    electronMocks.autoUpdater.emit("error", new Error("late"));
+    expect(external).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(electronMocks.autoUpdater.removeListener).toHaveBeenCalledTimes(5);
+  });
+  it("sends native failures with no metadata and clears the error when checking again", () => {
+    const { send } = createBetaUpdater();
+    electronMocks.autoUpdater.emit("error", new Error("secret"));
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({
+        status: "error",
+        updateInfo: null,
+        error: "Could not check or download updates. Try again.",
+      }),
+    );
+    electronMocks.autoUpdater.emit("checking-for-update");
+    expect(send).toHaveBeenLastCalledWith(
+      UpdaterChannel.OnStateChanged,
+      expect.objectContaining({ status: "idle", error: null }),
+    );
   });
 });

@@ -49,10 +49,11 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Create version PR
-        uses: changesets/action@v1
+        uses: changesets/action@v2
         with:
-          commit: "[ci] release"
-          title: "[ci] release"
-          version: pnpm exec changeset version
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "[ci] release"
+          pr-title: "[ci] release"
+          version-script: pnpm exec changeset version
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -5,6 +5,7 @@ import { useSettingsShallow } from "~/renderer/store";
 
 import type { AppCloseBehavior } from "~/types";
 import { SettingsToggleRow } from "../SettingsToggleRow/SettingsToggleRow";
+import { UpdateChannelSettingsRow } from "../UpdateChannelSettingsRow/UpdateChannelSettingsRow";
 
 function AppSettingsCard() {
   const isLinux = window.electron?.app?.platform === "linux";
@@ -34,6 +35,7 @@ function AppSettingsCard() {
       <p className="sr-only">Application preferences</p>
 
       <div className="divide-y divide-base-content/10">
+        <UpdateChannelSettingsRow />
         <label className="flex items-center justify-between gap-4 py-3">
           <span className="font-semibold text-sm">When closing the window</span>
           <select

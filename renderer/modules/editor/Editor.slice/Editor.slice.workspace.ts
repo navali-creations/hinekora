@@ -114,18 +114,9 @@ function createEditorWorkspaceActions({
       () => undefined,
     );
     projectSaveQueue = queuedSave;
-    void queuedSave.then(
-      () => {
-        if (projectSaveQueue === queuedSave) {
-          projectSaveQueue = null;
-        }
-      },
-      () => {
-        if (projectSaveQueue === queuedSave) {
-          projectSaveQueue = null;
-        }
-      },
-    );
+    void queuedSave.then(() => {
+      if (projectSaveQueue === queuedSave) projectSaveQueue = null;
+    });
 
     return savePromise;
   };

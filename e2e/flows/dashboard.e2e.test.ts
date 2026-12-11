@@ -7,6 +7,7 @@ import {
   emitDashboardPoeProcessStop,
   emitDashboardRecorderStatus,
   emitDashboardRecordingsChanged,
+  emitDashboardUpdaterState,
   expectNoUnexpectedDashboardBridgeCalls,
   getDashboardE2ECalls,
   scheduleDashboardCaptureSources,
@@ -28,6 +29,26 @@ const dashboardScreenSource: CapturePreviewSource = {
   thumbnailDataUrl: null,
   width: 2560,
 };
+
+test("saves the beta update channel and lets users return to stable", async ({
+  page,
+}) => {
+  await setupDashboardE2E(page, {
+    initialHash: "/#/settings?tab=app",
+    skipDashboardShellChecks: true,
+  });
+  const channels = page.getByRole("group", { name: "Update channel" });
+  await expect(channels.getByLabel("Stable", { exact: true })).toBeChecked();
+  await channels.getByLabel("Beta", { exact: true }).check();
+  await expect(channels.getByLabel("Beta", { exact: true })).toBeChecked();
+  await expect(channels.getByText(/Restart Hinekora/)).toBeVisible();
+  await channels.getByLabel("Stable", { exact: true }).check();
+  await expect(channels.getByLabel("Stable", { exact: true })).toBeChecked();
+  const calls = await getDashboardE2ECalls(page);
+  expect(calls.settingsUpdates).toContainEqual({ appUpdateChannel: "beta" });
+  expect(calls.settingsUpdates).toContainEqual({ appUpdateChannel: "stable" });
+  await expectNoUnexpectedDashboardBridgeCalls(page);
+});
 
 test("shows Linux settings with desktop startup, source sharing, and usable overlay preferences", async ({
   page,
@@ -1101,4 +1122,48 @@ test("shows the full-run recording lifecycle without a rewind phantom row", asyn
     runRecordingSession: null,
   });
   await expect(transientRow).toHaveCount(0);
+});
+
+test("recovers from update failures before metadata arrives and offers installation", async ({
+  page,
+}) => {
+  await setupDashboardE2E(page);
+  const state = {
+    updateInfo: null,
+    status: "error" as const,
+    error: "Could not check or download updates. Try again.",
+    downloadProgress: { percent: 0, totalBytes: 0, transferredBytes: 0 },
+  };
+  const before = (await getDashboardE2ECalls(page)).updaterCheckCount;
+  await emitDashboardUpdaterState(page, state);
+  await page.getByRole("button", { name: "Retry update" }).click();
+  expect((await getDashboardE2ECalls(page)).updaterCheckCount).toBe(before + 1);
+  await emitDashboardUpdaterState(page, {
+    ...state,
+    status: "downloading",
+    error: null,
+    downloadProgress: { percent: -1, totalBytes: 0, transferredBytes: 0 },
+  });
+  await expect(page.getByText("Updating...", { exact: true })).toBeVisible();
+  await emitDashboardUpdaterState(page, {
+    ...state,
+    status: "ready",
+    error: null,
+    updateInfo: {
+      updateAvailable: true,
+      currentVersion: "1.0.0",
+      latestVersion: "1.1.0-beta.3",
+      manualDownload: false,
+      publishedAt: "2026-12-10T00:00:00.000Z",
+      releaseName: "Beta",
+      releaseNotes: "Changes",
+      releaseUrl:
+        "https://github.com/navali-creations/hinekora/releases/tag/v1.1.0-beta.3",
+    },
+  });
+  await page
+    .getByRole("button", { name: "Restart to apply Hinekora v1.1.0-beta.3" })
+    .click();
+  expect((await getDashboardE2ECalls(page)).updaterInstallCount).toBe(1);
+  await expectNoUnexpectedDashboardBridgeCalls(page);
 });

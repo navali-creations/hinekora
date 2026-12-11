@@ -107,9 +107,6 @@ function createEditorExportActions({
       }
 
       set((state) => {
-        if (state.editor.exportState.requestId !== requestId) {
-          return;
-        }
         state.editor.exportState.isCancelConfirmationOpen = false;
         state.editor.exportState.isCancellationPending = true;
       });
@@ -160,9 +157,7 @@ function createEditorExportActions({
         noticeId,
       ];
       set((state) => {
-        if (state.editor.exportState.requestId === currentExport.requestId) {
-          state.editor.exportState.dismissedNoticeIds = dismissedNoticeIds;
-        }
+        state.editor.exportState.dismissedNoticeIds = dismissedNoticeIds;
       });
       persistDismissedExportNoticeIds(
         currentExport.requestId,
@@ -291,9 +286,6 @@ function createEditorExportActions({
       const exportState = get().editor.exportState;
       if (exportState.status === "exporting") {
         set((state) => {
-          if (state.editor.exportState.requestId !== exportState.requestId) {
-            return;
-          }
           state.editor.exportState.isCancelConfirmationOpen = false;
           state.editor.exportState.isViewOpen = false;
         });

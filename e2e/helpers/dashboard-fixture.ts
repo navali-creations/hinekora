@@ -50,7 +50,7 @@ import type {
   StorageAnalysisAvailability,
   StorageInfo,
 } from "../../main/modules/storage/Storage.dto";
-import type { DownloadProgress, UpdateInfo } from "../../main/modules/updater";
+import type { UpdaterState } from "../../main/modules/updater";
 import {
   type AppSettings,
   type AppSettingsUpdate,
@@ -117,6 +117,8 @@ interface DashboardE2ECalls {
   profileUpdates: ProfileUpdateInput[];
   recorderOverlayToggles: number;
   recorderVisibilityEvents: boolean[];
+  updaterCheckCount: number;
+  updaterInstallCount: number;
   settingsUpdates: Array<Partial<AppSettings>>;
   sourceThumbnailRequests: string[];
   replayClipCopyCalls: ReplayClipCopyInput[];
@@ -143,6 +145,7 @@ interface DashboardE2ECalls {
 }
 
 interface DashboardE2EApi {
+  emitUpdaterState: (state: UpdaterState) => void;
   setAudioOutputState: (state: ManagedRecorderAudioOutputState) => void;
   emitAuraLockChanged: (locked: boolean) => void;
   emitPoeProcessStart: (state: PoeProcessState) => void;
@@ -724,8 +727,7 @@ async function setupDashboardE2E(
         recordingsChanged?: (ids: string[]) => void;
         recordingStorageUsageChanged?: (usage: RecordingStorageUsage) => void;
         recordingStorageUsageRefreshFailed?: (error: string) => void;
-        updateAvailable?: (info: UpdateInfo) => void;
-        updateProgress?: (progress: DownloadProgress) => void;
+        updaterState?: (state: UpdaterState) => void;
       } = {};
       const getRendererSettings = (value: AppSettings) =>
         window.location.hash.startsWith("#/clip-preview-overlay")
@@ -770,6 +772,8 @@ async function setupDashboardE2E(
         profileUpdates: [],
         recorderOverlayToggles: 0,
         recorderVisibilityEvents: [],
+        updaterCheckCount: 0,
+        updaterInstallCount: 0,
         settingsUpdates: [],
         replayClipCopyCalls: [],
         replayClipGetCalls: [],
@@ -2041,14 +2045,16 @@ async function setupDashboardE2E(
         updater: createBridgeDomain<DashboardE2EElectron["updater"]>(
           "updater",
           {
-            getRecentReleases: async () => [],
-            onDownloadProgress: (callback) => {
-              listeners.updateProgress = callback;
-
-              return unsubscribe;
+            checkForUpdates: async () => {
+              calls.updaterCheckCount += 1;
             },
-            onUpdateAvailable: (callback) => {
-              listeners.updateAvailable = callback;
+            installUpdate: async () => {
+              calls.updaterInstallCount += 1;
+              return { success: true };
+            },
+            getRecentReleases: async () => [],
+            onStateChanged: (callback) => {
+              listeners.updaterState = callback;
 
               return unsubscribe;
             },
@@ -2129,6 +2135,9 @@ async function setupDashboardE2E(
         },
         setAppSetupValidation: (validation) => {
           appSetupValidation = clone(validation);
+        },
+        emitUpdaterState: (state) => {
+          listeners.updaterState?.(clone(state));
         },
         emitReplayClipProgress: (progress) => {
           calls.replayClipOperationProgressCalls.push(clone(progress));
@@ -2447,3 +2456,15 @@ export {
   setDashboardCaptureSources,
   setupDashboardE2E,
 };
+
+export async function emitDashboardUpdaterState(
+  page: Page,
+  state: UpdaterState,
+): Promise<void> {
+  await page.evaluate((update) => {
+    const e2eWindow = window as typeof window & {
+      __HINEKORA_DASHBOARD_E2E_API__: DashboardE2EApi;
+    };
+    e2eWindow.__HINEKORA_DASHBOARD_E2E_API__.emitUpdaterState(update);
+  }, state);
+}

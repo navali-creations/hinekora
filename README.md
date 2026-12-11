@@ -131,8 +131,72 @@ is included, but macOS recording does not have a native runtime yet.
 - `pnpm dev` launches the Electron desktop app
 - `pnpm check` runs formatting and lint checks
 - `pnpm test` runs the main and renderer test suites
+- `pnpm test:renderer:slices:coverage` runs renderer tests and requires 100% statement, branch, function, and line coverage across slices and their helpers, as enforced in CI
 - `pnpm build` packages the Electron app
 - `pnpm build:linux` creates experimental Linux installers and a portable archive locally
+
+### Stable and beta releases
+
+In **Settings → App → Update channel**, choose **Stable** (the default) or
+**Beta**, then restart Hinekora. Beta receives newer `-beta` versions and stable
+releases. Returning to Stable waits for a stable version newer than the installed
+version; it does not downgrade the app.
+
+Windows beta updates download automatically through Squirrel using the release's
+`RELEASES` manifest and full `.nupkg`. Linux and macOS beta checks offer the GitHub
+release page for manual download. The current Publish workflow builds Windows
+installers only; the experimental Linux workflow remains separate.
+
+Changesets prepares versions and release notes. The **Changesets** workflow opens
+or updates a version PR after CI succeeds on `main`; merging that PR triggers
+**Publish** to build the installers and create the GitHub release.
+
+For a normal stable release, add a changeset with `pnpm exec changeset`, select
+`hinekora`, choose `patch` for fixes or `minor` for features, then commit the new
+`.changeset/*.md` file and merge it into `main`. Review and merge the generated
+version PR when the release is ready.
+
+To start a beta release cycle, run this once and commit the generated
+`.changeset/pre.json` alongside the pending changesets:
+
+```sh
+pnpm exec changeset pre enter beta
+```
+
+Merge that change into `main`. The next version PR will prepare the first beta
+(for example, `1.1.0-beta.0` after a minor change from `1.0.0`). All pending
+changesets are included. For subsequent betas, add and merge new changesets as
+usual; each version PR advances the beta number. Keep `.changeset/pre.json` and
+the versioned notes under `.changeset/pre/` in Git throughout the cycle.
+
+When the beta is ready for stable release, run this command, commit the updated
+prerelease state, and merge it into `main`:
+
+```sh
+pnpm exec changeset pre exit
+```
+
+The next version PR removes the beta suffix (for example, `1.1.0-beta.2` becomes
+`1.1.0`) and combines the accumulated release notes. Merge it to publish stable.
+
+To prepare versions locally instead of using the version PR, run
+`pnpm exec changeset version` after adding changesets, entering beta mode, or
+exiting beta mode. Review and commit `package.json`, `CHANGELOG.md`, and all
+changes under `.changeset/`. Changesets generates the version and release notes;
+the **Publish** workflow handles distribution without publishing to npm.
+
+Automatic publishing runs on version bumps pushed to `main`. To release from
+another branch, run **Publish** manually on that branch, passing the expected
+version; enable **force** if its latest commit did not change the version. The
+automatic version-PR flow described above targets `main`.
+
+The workflow publishes prerelease versions with GitHub's **Pre-release** flag and
+keeps them out of **Latest**. A version without a prerelease suffix, such as
+`1.1.0`, publishes as a normal stable release. Keep all Squirrel assets attached
+to the release so automatic updates can download them.
+
+See the [Changesets prerelease guide](https://changesets.dev/guide/prereleases)
+for more about entering and exiting beta mode.
 
 ## Attributions
 

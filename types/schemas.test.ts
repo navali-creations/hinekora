@@ -46,6 +46,7 @@ describe("shared schemas", () => {
       setupVersion: 1,
       appCloseBehavior: "exit",
       appLaunchOnStartup: false,
+      appUpdateChannel: "stable",
       appStartMinimized: false,
       mainWindowBounds: null,
       recorderOverlayBounds: null,
